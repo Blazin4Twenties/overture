@@ -206,6 +206,10 @@ const commands = [
         .setDescription("Display all OVERTURE commands and descriptions."),
 
     new SlashCommandBuilder()
+        .setName("links")
+        .setDescription("View official Sword x Staff links and game resources."),
+
+    new SlashCommandBuilder()
         .setName("events")
         .setDescription("Subscribe to OVERTURE event notifications.")
         .addStringOption(option =>
@@ -611,7 +615,8 @@ client.on("interactionCreate", async interaction => {
                                 "`/commands` - Display this command directory.\n" +
                                 "`/guild_events` - View upcoming Guild Battle events and start times.\n" +
                                 "`/events` - Subscribe to event reminders and choose your notification time.\n" +
-                                "`/list` - View, change, or remove your event subscriptions."
+                                "`/list` - View, change, or remove your event subscriptions.\n" +
+                                "`/links` - View official Sword x Staff social media, community, and download links."
                         },
                         {
                             name: "EVENT DEBUGGING",
@@ -624,6 +629,37 @@ client.on("interactionCreate", async interaction => {
                         }
                     )
                     .setFooter({ text: "OVERTURE | Command Directory" })
+                    .setTimestamp();
+
+                return interaction.reply({
+                    embeds: [embed],
+                    ephemeral: true
+                });
+            }
+
+            if (interaction.commandName === "links") {
+                const embed = new EmbedBuilder()
+                    .setColor(PURPLE)
+                    .setTitle("OVERTURE | Sword x Staff Links")
+                    .setDescription(
+                        "Official game pages, community resources, and download links."
+                    )                    .addFields(
+                        {
+                            name: "OFFICIAL SOCIAL MEDIA",
+                            value:
+                                "[Facebook](https://www.facebook.com/profile.php?id=61579592385490) | " +
+                                "[YouTube](https://www.youtube.com/@SwordxStaff) | " +
+                                "[Instagram](https://www.instagram.com/swordxstaff/) | " +
+                                "[X](https://x.com/SwordxStaff)"
+                        },
+                        {
+                            name: "COMMUNITY",
+                            value:
+                                "[Official Reddit](https://www.reddit.com/r/SwordxStaff_Official/) | " +
+                                "[Official Discord](https://discord.gg/b6xekW7U8z)"
+                        }
+                    )
+                    .setFooter({ text: "OVERTURE | Sword x Staff Resources" })
                     .setTimestamp();
 
                 return interaction.reply({
