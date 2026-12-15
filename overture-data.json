@@ -1,0 +1,15 @@
+{
+  "subscriptions": {
+    "332586981114511361": {
+      "events": {
+        "battle": {
+          "zone": "America/New_York",
+          "city": "New York",
+          "notifyMinutes": 10
+        }
+      }
+    }
+  },
+  "sentNotifications": [],
+  "eventNames": {}
+}
