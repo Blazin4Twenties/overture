@@ -1183,9 +1183,30 @@ client.once("clientReady", async () => {
     console.log("EVENT SUBSCRIPTIONS: ENABLED");
     console.log("----------------------------------");
 
-    client.user.setActivity("OVERTURE", {
-        type: ActivityType.Playing
-    });
+    const overturePresences = [
+        { name: "Sword x Staff", type: ActivityType.Playing },
+        { name: "OVERTURE", type: ActivityType.Watching },
+        { name: "Commands", type: ActivityType.Listening }
+    ];
+
+    let presenceIndex = 0;
+
+    const rotateOverturePresence = () => {
+        const presence = overturePresences[presenceIndex];
+
+        client.user.setActivity(presence.name, {
+            type: presence.type
+        });
+
+        console.log(`OVERTURE PRESENCE: ${presence.type} ${presence.name}`);
+
+        presenceIndex = (presenceIndex + 1) % overturePresences.length;
+    };
+
+    rotateOverturePresence();
+
+    const presenceInterval = setInterval(rotateOverturePresence, 10000);
+    presenceInterval.unref?.();
 
     try {
         await registerCommands();
