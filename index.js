@@ -203,54 +203,36 @@ function getUserSubscriptions(userId) {
 const commands = [
     new SlashCommandBuilder()
         .setName("commands")
-        .setDescription("Display all OVERTURE commands and descriptions."),
+        .setDescription("Display OVERTURE commands."),
 
     new SlashCommandBuilder()
         .setName("links")
-        .setDescription("View official Sword x Staff links and game resources."),
+        .setDescription("View official Sword x Staff social links."),
 
     new SlashCommandBuilder()
-        .setName("events")
-        .setDescription("Subscribe to OVERTURE event notifications.")
-        .addStringOption(option =>
+        .setName("list")
+        .setDescription("View and manage your event notification settings."),
+
+    new SlashCommandBuilder()
+        .setName("event_setup")
+        .setDescription("Post the permanent event registration panel.")
+        .addChannelOption(option =>
             option
-                .setName("event_type")
-                .setDescription("Choose the event you want notifications for.")
+                .setName("channel")
+                .setDescription("Choose the registration channel.")
                 .setRequired(true)
-                .addChoices(
-                    { name: "Registration", value: "registration" },
-                    { name: "Matchmaking", value: "match" },
-                    { name: "Battle Phase", value: "battle" }
-                )
-        )
-        .addIntegerOption(option =>
-            option
-                .setName("notify_before")
-                .setDescription("Choose when OVERTURE sends your reminder.")
-                .setRequired(true)
-                .addChoices(
-                    { name: "5 minutes", value: 5 },
-                    { name: "10 minutes", value: 10 },
-                    { name: "15 minutes", value: 15 },
-                    { name: "20 minutes", value: 20 },
-                    { name: "25 minutes", value: 25 },
-                    { name: "30 minutes", value: 30 }
-                )
         ),
 
     new SlashCommandBuilder()
         .setName("event_debug")
         .setDescription("Administrative event debugging tools.")
-        
         .addSubcommand(subcommand =>
-            subcommand
-                .setName("status")
-                .setDescription("View event scheduler status.")
+            subcommand.setName("status")
+                .setDescription("View scheduler status.")
         )
         .addSubcommand(subcommand =>
-            subcommand
-                .setName("force_notify")
-                .setDescription("Force an event reminder DM.")
+            subcommand.setName("force_notify")
+                .setDescription("Send a test event notification.")
                 .addUserOption(option =>
                     option.setName("user")
                         .setDescription("User receiving the notification.")
@@ -268,22 +250,20 @@ const commands = [
                 )
         )
         .addSubcommand(subcommand =>
-            subcommand
-                .setName("test_dm")
-                .setDescription("Send a test DM to verify delivery.")
+            subcommand.setName("test_dm")
+                .setDescription("Test direct message delivery.")
                 .addUserOption(option =>
                     option.setName("user")
-                        .setDescription("User receiving the test DM.")
+                        .setDescription("User receiving the test.")
                         .setRequired(true)
                 )
         )
         .addSubcommand(subcommand =>
-            subcommand
-                .setName("reset_notification")
-                .setDescription("Reset the next reminder for a user.")
+            subcommand.setName("reset_notification")
+                .setDescription("Reset a user's next reminder.")
                 .addUserOption(option =>
                     option.setName("user")
-                        .setDescription("User whose reminder will be reset.")
+                        .setDescription("User whose reminder will reset.")
                         .setRequired(true)
                 )
                 .addStringOption(option =>
@@ -298,18 +278,9 @@ const commands = [
                 )
         )
         .addSubcommand(subcommand =>
-            subcommand
-                .setName("restart_scheduler")
+            subcommand.setName("restart_scheduler")
                 .setDescription("Restart the event notification scheduler.")
-        ),
-
-    new SlashCommandBuilder()
-        .setName("list")
-        .setDescription("View and manage your private event subscriptions."),
-
-    new SlashCommandBuilder()
-        .setName("guild_events")
-        .setDescription("Check the next Sword x Staff Guild Battle event.")
+        )
 ];
 
 // ==========================================
@@ -349,7 +320,7 @@ function subscriptionEmbed(userId) {
     if (!entries.length) {
         embed.setDescription(
             "You have no event subscriptions yet.\n\n" +
-            "Use `/events` to choose an event and timezone."
+            "Use the permanent OVERTURE registration panel to subscribe to events."
         );
         return embed;
     }
@@ -403,6 +374,10 @@ function managementButtons(type) {
                 .setCustomId(`list_change:${type}`)
                 .setLabel("Change Timezone")
                 .setStyle(ButtonStyle.Primary),
+            new ButtonBuilder()
+                .setCustomId(`list_reminder:${type}`)
+                .setLabel("Change Reminder")
+                .setStyle(ButtonStyle.Secondary),
             new ButtonBuilder()
                 .setCustomId(`list_remove:${type}`)
                 .setLabel("Unsubscribe")
@@ -596,40 +571,24 @@ function restartEventScheduler() {
 
     startEventScheduler();
 }
+const pendingEventRegistrations = new Map();
+
 client.on("interactionCreate", async interaction => {
     try {
         // SLASH COMMANDS
-
         if (interaction.isChatInputCommand()) {
+
             if (interaction.commandName === "commands") {
                 const embed = new EmbedBuilder()
                     .setColor(PURPLE)
-                    .setTitle("OVERTURE | Command Directory")
+                    .setTitle("OVERTURE | Commands")
                     .setDescription(
-                        "Here are all available OVERTURE commands and their functions."
+                        "**/event_setup** - Post the event registration panel.\n" +
+                        "**/event_debug** - Administrative event tools.\n" +
+                        "**/links** - View official Sword x Staff social links.\n" +
+                        "**/commands** - View this command directory."
                     )
-                    .addFields(
-                        {
-                            name: "GENERAL COMMANDS",
-                            value:
-                                "`/commands` - Display this command directory.\n" +
-                                "`/guild_events` - View upcoming Guild Battle events and start times.\n" +
-                                "`/events` - Subscribe to event reminders and choose your notification time.\n" +
-                                "`/list` - View, change, or remove your event subscriptions.\n" +
-                                "`/links` - View official Sword x Staff social media, community, and download links."
-                        },
-                        {
-                            name: "EVENT DEBUGGING",
-                            value:
-                                "`/event_debug status` - View scheduler status and upcoming events.\n" +
-                                "`/event_debug force_notify` - Send a test event notification to a selected user.\n" +
-                                "`/event_debug test_dm` - Test direct message delivery.\n" +
-                                "`/event_debug reset_notification` - Reset a user's next scheduled reminder.\n" +
-                                "`/event_debug restart_scheduler` - Restart the event notification scheduler."
-                        }
-                    )
-                    .setFooter({ text: "OVERTURE | Command Directory" })
-                    .setTimestamp();
+                    .setFooter({ text: "OVERTURE | Command Directory" });
 
                 return interaction.reply({
                     embeds: [embed],
@@ -641,9 +600,8 @@ client.on("interactionCreate", async interaction => {
                 const embed = new EmbedBuilder()
                     .setColor(PURPLE)
                     .setTitle("OVERTURE | Sword x Staff Links")
-                    .setDescription(
-                        "Official game pages, community resources, and download links."
-                    )                    .addFields(
+                    .setDescription("Official social media and community links.")
+                    .addFields(
                         {
                             name: "OFFICIAL SOCIAL MEDIA",
                             value:
@@ -659,7 +617,7 @@ client.on("interactionCreate", async interaction => {
                                 "[Official Discord](https://discord.gg/b6xekW7U8z)"
                         }
                     )
-                    .setFooter({ text: "OVERTURE | Sword x Staff Resources" })
+                    .setFooter({ text: "OVERTURE | Social Links" })
                     .setTimestamp();
 
                 return interaction.reply({
@@ -668,67 +626,84 @@ client.on("interactionCreate", async interaction => {
                 });
             }
 
-            if (interaction.commandName === "guild_events") {
-                const eventMenu = new StringSelectMenuBuilder()
-                    .setCustomId("guild_event_type")
-                    .setPlaceholder("Choose a Guild Battle event")
-                    .addOptions(
-                        {
-                            label: "Registration",
-                            value: "registration",
-                            description: "Check the next Registration start."
-                        },
-                        {
-                            label: "Matchmaking",
-                            value: "match",
-                            description: "Check the next Matchmaking start."
-                        },
-                        {
-                            label: "Battle Phase",
-                            value: "battle",
-                            description: "Check the next Battle Phase start."
-                        }
-                    );
+            if (interaction.commandName === "list") {
+                const user = getUserSubscriptions(interaction.user.id);
+                const hasSubscriptions = Object.keys(user.events)
+                    .some(type => EVENT_TYPES[type]);
+
+                const components = hasSubscriptions
+                    ? listEventMenu(interaction.user.id)
+                    : [
+                        new ActionRowBuilder().addComponents(
+                            new ButtonBuilder()
+                                .setCustomId("event_panel_register")
+                                .setLabel("Register for Events")
+                                .setEmoji("📅")
+                                .setStyle(ButtonStyle.Primary)
+                        )
+                    ];
 
                 return interaction.reply({
-                    content: "Select the Guild Battle event you want to check.",
-                    components: [
-                        new ActionRowBuilder().addComponents(eventMenu)
-                    ],
+                    embeds: [subscriptionEmbed(interaction.user.id)],
+                    components,
                     ephemeral: true
                 });
             }
+            if (interaction.commandName === "event_setup") {
+                const channel = interaction.options.getChannel("channel");
 
-            if (interaction.commandName === "events") {
-                const type = interaction.options.getString("event_type");
-                const notifyMinutes = interaction.options.getInteger("notify_before");
-                const config = EVENT_TYPES[type];
-
-                if (!config || ![5, 10, 15, 20, 25, 30].includes(notifyMinutes)) {
+                if (!channel || !channel.isTextBased() || !channel.send) {
                     return interaction.reply({
-                        content: "Invalid event or notification timing.",
+                        content: "Select a valid text channel.",
                         ephemeral: true
                     });
                 }
 
+                const embed = new EmbedBuilder()
+                    .setColor(PURPLE)
+                    .setTitle("OVERTURE | Guild Battle Notifications")
+                    .setDescription(
+                        "Register for automatic Sword x Staff event reminders.\n\n" +
+                        "**Available events**\n" +
+                        "Registration\n" +
+                        "Matchmaking\n" +
+                        "Battle Phase\n\n" +
+                        "Select Register / Manage to choose one or more events."
+                    )
+                    .addFields({
+                        name: "PERSONAL NOTIFICATION SETTINGS",
+                        value:
+                            "Choose your timezone and reminder interval.\n" +
+                            "OVERTURE will send your reminders through direct messages."
+                    })
+                    .setFooter({ text: "OVERTURE | Event Registration" })
+                    .setTimestamp();
+
+                const row = new ActionRowBuilder().addComponents(
+                    new ButtonBuilder()
+                        .setCustomId("event_panel_register")
+                        .setLabel("Register / Manage")
+                        .setEmoji("📅")
+                        .setStyle(ButtonStyle.Primary)
+                );
+
+                const message = await channel.send({
+                    embeds: [embed],
+                    components: [row]
+                });
+
                 return interaction.reply({
-                    content:
-                        `You selected **${config.label}**.\n` +
-                        `Your reminder is set for **${notifyMinutes} minutes before** the event.\n\n` +
-                        "Now choose your timezone to complete registration.",
-                    components: timezoneRows(`event_timezone:${type}:${notifyMinutes}`),
-                    ephemeral: true
+                    content: `Registration panel posted in ${channel}.`
                 });
             }
 
             if (interaction.commandName === "event_debug") {
-
-
                 const action = interaction.options.getSubcommand();
 
                 if (action === "status") {
                     const subscriptions = Object.values(data.subscriptions)
-                        .reduce((total, user) => total + Object.keys(user.events || {}).length, 0);
+                        .reduce((total, user) =>
+                            total + Object.keys(user.events || {}).length, 0);
 
                     const upcoming = getUpcomingEvents()
                         .filter(event => event.start > new Date())
@@ -753,7 +728,7 @@ client.on("interactionCreate", async interaction => {
                     restartEventScheduler();
 
                     return interaction.reply({
-                        content: "The event scheduler has been restarted. The Discord bot remains online.",
+                        content: "Event scheduler restarted.",
                         ephemeral: true
                     });
                 }
@@ -769,21 +744,17 @@ client.on("interactionCreate", async interaction => {
                                 new EmbedBuilder()
                                     .setColor(PURPLE)
                                     .setTitle("OVERTURE | DM Test")
-                                    .setDescription("Your direct messages are working. OVERTURE successfully delivered this test message.")
+                                    .setDescription("Your direct messages are working.")
                                     .setTimestamp()
                             ]
                         });
-
-                        console.log(`DEBUG TEST DM SENT: ${target.tag}`);
 
                         return interaction.editReply(
                             `Test DM successfully sent to ${target.tag}.`
                         );
                     } catch (error) {
-                        console.error("DEBUG TEST DM FAILED:", error);
-
                         return interaction.editReply(
-                            `DM failed for ${target.tag}. Discord error: ${error.code || error.message}`
+                            `DM failed. Discord error: ${error.code || error.message}`
                         );
                     }
                 }
@@ -794,11 +765,6 @@ client.on("interactionCreate", async interaction => {
                     const target = interaction.options.getUser("user");
                     const type = interaction.options.getString("event_type");
                     const config = EVENT_TYPES[type];
-
-                    if (!config) {
-                        return interaction.editReply("Invalid event type.");
-                    }
-
                     const selection = data.subscriptions[target.id]?.events?.[type];
 
                     if (!selection) {
@@ -816,12 +782,10 @@ client.on("interactionCreate", async interaction => {
                             .setColor(PURPLE)
                             .setTitle(`OVERTURE | ${config.label}`)
                             .setDescription(
-                                `This is a forced administrative notification.\n\n` +
+                                "This is an administrative test notification.\n\n" +
                                 `Event: **${config.label}**\n` +
-                                `Scheduled reminder: **${selection.notifyMinutes || 5} minutes before**\n` +
                                 `Timezone: **${selection.city}**`
                             )
-                            .setFooter({ text: "OVERTURE | Administrative Test" })
                             .setTimestamp();
 
                         if (nextEvent) {
@@ -833,18 +797,12 @@ client.on("interactionCreate", async interaction => {
 
                         await target.send({ embeds: [embed] });
 
-                        console.log(
-                            `FORCED EVENT DM SENT: ${target.tag} | ${config.label} | Admin: ${interaction.user.tag}`
-                        );
-
                         return interaction.editReply(
-                            `Forced ${config.label} notification successfully sent to ${target.tag}. This test did not change the scheduled reminder.`
+                            `Test notification sent to ${target.tag}.`
                         );
                     } catch (error) {
-                        console.error("FORCED EVENT DM FAILED:", error);
-
                         return interaction.editReply(
-                            `Could not send the forced notification. Discord error: ${error.code || error.message}`
+                            `Notification failed: ${error.code || error.message}`
                         );
                     }
                 }
@@ -859,12 +817,13 @@ client.on("interactionCreate", async interaction => {
 
                     if (!nextEvent) {
                         return interaction.reply({
-                            content: "No upcoming event was found.",
+                            content: "No upcoming event found.",
                             ephemeral: true
                         });
                     }
 
-                    const eventKey = `${type}:${nextEvent.start.toISOString()}:${target.id}`;
+                    const eventKey =
+                        `${type}:${nextEvent.start.toISOString()}:${target.id}`;
 
                     data.sentNotifications = data.sentNotifications.filter(
                         key => key !== eventKey
@@ -874,279 +833,398 @@ client.on("interactionCreate", async interaction => {
                     dmRetryAfter.delete(eventKey);
 
                     return interaction.reply({
-                        content:
-                            `Reminder status reset for ${target.tag}.\n` +
-                            `Event: **${EVENT_TYPES[type].label}**\n` +
-                            "The scheduler will attempt the reminder again at the user's selected notification time.",
+                        content: `Reminder reset for ${target.tag}.`,
                         ephemeral: true
                     });
                 }
             }
-            if (interaction.commandName === "list") {
-                return interaction.reply({
-                    embeds: [subscriptionEmbed(interaction.user.id)],
-                    components: listEventMenu(interaction.user.id),
-                    ephemeral: true
+        }
+
+        // LIST: SELECT A SUBSCRIPTION
+        if (interaction.isStringSelectMenu() &&
+            interaction.customId === "list_manage_event") {
+
+            const type = interaction.values[0];
+            const selection = getUserSubscriptions(interaction.user.id).events[type];
+
+            if (!selection || !EVENT_TYPES[type]) {
+                return interaction.update({
+                    content: "This subscription no longer exists. Run /list again.",
+                    embeds: [],
+                    components: []
                 });
             }
+
+            const embed = new EmbedBuilder()
+                .setColor(PURPLE)
+                .setTitle(`OVERTURE | ${EVENT_TYPES[type].label}`)
+                .setDescription(
+                    `Timezone: **${selection.city}**\n` +
+                    `Local time: **${localTime(selection.zone)}**\n` +
+                    `Reminder: **${selection.notifyMinutes || 5} minutes before**`
+                );
+
+            return interaction.update({
+                content: "Manage your selected event subscription.",
+                embeds: [embed],
+                components: managementButtons(type)
+            });
+        }
+
+        // LIST: CHANGE TIMEZONE
+        if (interaction.isButton() &&
+            interaction.customId.startsWith("list_change:")) {
+
+            const type = interaction.customId.split(":")[1];
+            const selection = getUserSubscriptions(interaction.user.id).events[type];
+
+            if (!selection || !EVENT_TYPES[type]) {
+                return interaction.update({
+                    content: "This subscription no longer exists. Run /list again.",
+                    embeds: [],
+                    components: []
+                });
+            }
+
+            return interaction.update({
+                content: `Choose a new timezone for **${EVENT_TYPES[type].label}**.`,
+                embeds: [],
+                components: timezoneRows(`list_timezone:${type}`)
+            });
+        }
+
+        // LIST: SAVE TIMEZONE
+        if (interaction.isStringSelectMenu() &&
+            interaction.customId.startsWith("list_timezone:")) {
+
+            const parts = interaction.customId.split(":");
+            const type = parts[1];
+            const zone = interaction.values[0];
+            const selected = TIMEZONES.find(item => item[1] === zone);
+            const user = getUserSubscriptions(interaction.user.id);
+            const selection = user.events[type];
+
+            if (!selected || !selection || !EVENT_TYPES[type]) {
+                return interaction.update({
+                    content: "Unable to update this subscription. Run /list again.",
+                    embeds: [],
+                    components: []
+                });
+            }
+
+            selection.zone = zone;
+            selection.city = selected[0];
+            saveData();
+
+            return interaction.update({
+                content: `Timezone updated for **${EVENT_TYPES[type].label}**.`,
+                embeds: [subscriptionEmbed(interaction.user.id)],
+                components: listEventMenu(interaction.user.id)
+            });
+        }
+
+        // LIST: CHANGE REMINDER INTERVAL
+        if (interaction.isButton() &&
+            interaction.customId.startsWith("list_reminder:")) {
+
+            const type = interaction.customId.split(":")[1];
+            const selection = getUserSubscriptions(interaction.user.id).events[type];
+
+            if (!selection || !EVENT_TYPES[type]) {
+                return interaction.update({
+                    content: "This subscription no longer exists. Run /list again.",
+                    embeds: [],
+                    components: []
+                });
+            }
+
+            const reminderMenu = new StringSelectMenuBuilder()
+                .setCustomId(`list_reminder_select:${type}`)
+                .setPlaceholder("Choose your reminder interval")
+                .addOptions(
+                    { label: "5 minutes before", value: "5", default: Number(selection.notifyMinutes) === 5 },
+                    { label: "10 minutes before", value: "10", default: Number(selection.notifyMinutes) === 10 },
+                    { label: "15 minutes before", value: "15", default: Number(selection.notifyMinutes) === 15 },
+                    { label: "20 minutes before", value: "20", default: Number(selection.notifyMinutes) === 20 },
+                    { label: "25 minutes before", value: "25", default: Number(selection.notifyMinutes) === 25 },
+                    { label: "30 minutes before", value: "30", default: Number(selection.notifyMinutes) === 30 }
+                );
+
+            return interaction.update({
+                content: `Choose a new reminder interval for **${EVENT_TYPES[type].label}**.`,
+                embeds: [],
+                components: [
+                    new ActionRowBuilder().addComponents(reminderMenu)
+                ]
+            });
+        }
+
+        // LIST: SAVE REMINDER INTERVAL
+        if (interaction.isStringSelectMenu() &&
+            interaction.customId.startsWith("list_reminder_select:")) {
+
+            const type = interaction.customId.split(":")[1];
+            const minutes = Number(interaction.values[0]);
+            const selection = getUserSubscriptions(interaction.user.id).events[type];
+
+            if (!selection || !EVENT_TYPES[type] ||
+                ![5, 10, 15, 20, 25, 30].includes(minutes)) {
+
+                return interaction.update({
+                    content: "Unable to update your reminder. Run /list again.",
+                    embeds: [],
+                    components: []
+                });
+            }
+
+            selection.notifyMinutes = minutes;
+            saveData();
+
+            return interaction.update({
+                content: `Reminder updated for **${EVENT_TYPES[type].label}**.`,
+                embeds: [subscriptionEmbed(interaction.user.id)],
+                components: listEventMenu(interaction.user.id)
+            });
+        }
+
+        // LIST: UNSUBSCRIBE FROM ONE EVENT
+        if (interaction.isButton() &&
+            interaction.customId.startsWith("list_remove:")) {
+
+            const type = interaction.customId.split(":")[1];
+            const user = getUserSubscriptions(interaction.user.id);
+
+            if (!user.events[type] || !EVENT_TYPES[type]) {
+                return interaction.update({
+                    content: "This subscription no longer exists. Run /list again.",
+                    embeds: [],
+                    components: []
+                });
+            }
+
+            delete user.events[type];
+            saveData();
+
+            const hasSubscriptions = Object.keys(user.events)
+                .some(eventType => EVENT_TYPES[eventType]);
+
+            const components = hasSubscriptions
+                ? listEventMenu(interaction.user.id)
+                : [
+                    new ActionRowBuilder().addComponents(
+                        new ButtonBuilder()
+                            .setCustomId("event_panel_register")
+                            .setLabel("Register for Events")
+                            .setEmoji("📅")
+                            .setStyle(ButtonStyle.Primary)
+                    )
+                ];
+
+            return interaction.update({
+                content: hasSubscriptions
+                    ? `You unsubscribed from **${EVENT_TYPES[type].label}**. Your other subscriptions are unchanged.`
+                    : `You unsubscribed from **${EVENT_TYPES[type].label}**. You have no remaining event subscriptions.`,
+                embeds: [subscriptionEmbed(interaction.user.id)],
+                components
+            });
+        }
+        // REGISTRATION PANEL BUTTON
+        if (interaction.isButton() &&
+            interaction.customId === "event_panel_register") {
+
+            const currentEvents =
+                getUserSubscriptions(interaction.user.id).events || {};
+
+            const eventMenu = new StringSelectMenuBuilder()
+                .setCustomId("event_panel_events")
+                .setPlaceholder("Select your events")
+                .setMinValues(0)
+                .setMaxValues(3)
+                .addOptions(
+                    {
+                        label: "Registration",
+                        value: "registration",
+                        description: "Registration reminders",
+                        default: Boolean(currentEvents.registration)
+                    },
+                    {
+                        label: "Matchmaking",
+                        value: "match",
+                        description: "Matchmaking reminders",
+                        default: Boolean(currentEvents.match)
+                    },
+                    {
+                        label: "Battle Phase",
+                        value: "battle",
+                        description: "Battle Phase reminders",
+                        default: Boolean(currentEvents.battle)
+                    }
+                );
+
+            return interaction.reply({
+                content:
+                    "Select every event you want reminders for. " +
+                    "Your existing selections are already checked. " +
+                    "Remove all selections to unsubscribe.",
+                components: [
+                    new ActionRowBuilder().addComponents(eventMenu)
+                ],
+                ephemeral: true
+            });
+        }
+
+        // EVENT SELECTION
+        if (interaction.isStringSelectMenu() &&
+            interaction.customId === "event_panel_events") {
+
+            const selectedEvents = interaction.values;
+
+            if (!selectedEvents.length) {
+                delete data.subscriptions[interaction.user.id];
+                saveData();
+
+                return interaction.update({
+                    content: "You have unsubscribed from all OVERTURE event reminders.",
+                    components: [],
+                    embeds: []
+                });
+            }
+
+            const pending = {
+                events: selectedEvents
+            };
+
+            pendingEventRegistrations.set(interaction.user.id, pending);
+
+            return interaction.update({
+                content:
+                    `Selected: ${selectedEvents.map(type => EVENT_TYPES[type].label).join(", ")}\n\n` +
+                    "Choose your timezone.",
+                components: timezoneRows("event_panel_timezone"),
+                embeds: []
+            });
         }
 
         // TIMEZONE SELECTION
+        if (interaction.isStringSelectMenu() &&
+            interaction.customId.startsWith("event_panel_timezone:")) {
 
-        if (interaction.isStringSelectMenu()) {
+            const zone = interaction.values[0];
+            const selected = TIMEZONES.find(item => item[1] === zone);
+            const pending = pendingEventRegistrations.get(interaction.user.id);
 
-            // Guild Events: first dropdown selects event type.
-            if (interaction.customId === "guild_event_type") {
-                const type = interaction.values[0];
-
-                if (!EVENT_TYPES[type]) {
-                    return interaction.reply({
-                        content: "Invalid event selection.",
-                        ephemeral: true
-                    });
-                }
+            if (!selected || !pending) {
+                pendingEventRegistrations.delete(interaction.user.id);
 
                 return interaction.update({
-                    content: `You selected **${EVENT_TYPES[type].label}**. Now select the timezone to view its next start time.`,
-                    components: timezoneRows(`guild_event_timezone:${type}`)
+                    content: "Registration expired. Please start again from the panel.",
+                    components: [],
+                    embeds: []
                 });
             }
 
-            // Guild Events: second dropdown selects timezone.
-            if (interaction.customId.startsWith("guild_event_timezone:")) {
-                const [, type] = interaction.customId.split(":");
-                const zone = interaction.values[0];
+            pending.zone = zone;
+            pending.city = selected[0];
 
-                const selected = TIMEZONES.find(item => item[1] === zone);
-                const config = EVENT_TYPES[type];
-
-                if (!selected || !config) {
-                    return interaction.reply({
-                        content: "Your selection was not recognized.",
-                        ephemeral: true
-                    });
-                }
-
-                const nextEvent = getUpcomingEvents().find(
-                    event => event.type === type && event.start > new Date()
+            const reminderMenu = new StringSelectMenuBuilder()
+                .setCustomId("event_panel_reminder")
+                .setPlaceholder("Choose your reminder interval")
+                .addOptions(
+                    { label: "5 minutes before", value: "5" },
+                    { label: "10 minutes before", value: "10" },
+                    { label: "15 minutes before", value: "15" },
+                    { label: "20 minutes before", value: "20" },
+                    { label: "25 minutes before", value: "25" },
+                    { label: "30 minutes before", value: "30" }
                 );
 
-                if (!nextEvent) {
-                    return interaction.update({
-                        content: "No upcoming event was found. Please try again.",
-                        components: []
-                    });
-                }
-
-                const now = new Date();
-                const remaining = nextEvent.start.getTime() - now.getTime();
-
-                const days = Math.floor(remaining / 86400000);
-                const hours = Math.floor((remaining % 86400000) / 3600000);
-                const minutes = Math.floor((remaining % 3600000) / 60000);
-
-                const countdown = [
-                    days ? `${days}d` : null,
-                    hours ? `${hours}h` : null,
-                    `${minutes}m`
-                ].filter(Boolean).join(" ");
-
-                const embed = new EmbedBuilder()
-                    .setColor(PURPLE)
-                    .setTitle(`Sword x Staff | ${config.label}`)
-                    .setDescription(
-                        `**Next ${config.label} Start**\n\n` +
-                        `Date: **${formatLocalEventTime(nextEvent.start, zone).split(" at ")[0]}**\n` +
-                        `Start time: **${formatLocalEventTime(nextEvent.start, zone)}**\n` +
-                        `Timezone: **${selected[0]}**\n` +
-                        `UTC offset: **${utcOffset(zone)}**\n\n` +
-                        `Time remaining: **${countdown}**`
-                    )
-                    .setFooter({ text: "Sword x Staff | Guild Battle Schedule (UTC-5)" })
-                    .setTimestamp();
-
-                if (nextEvent.end) {
-                    embed.addFields({
-                        name: "Scheduled End",
-                        value: `**${formatLocalEventTime(nextEvent.end, zone)}**`
-                    });
-                }
-
-                return interaction.update({
-                    content: "",
-                    embeds: [embed],
-                    components: []
-                });
-            }
-
-            if (interaction.customId.startsWith("event_timezone:") ||
-                interaction.customId.startsWith("list_timezone:")) {
-
-                const parts = interaction.customId.split(":");
-                const action = parts[0];
-                const type = parts[1];
-                const zone = interaction.values[0];
-                const notifyMinutes = Number(parts[2]);
-
-                const selected = TIMEZONES.find(item => item[1] === zone);
-
-                if (!selected || !EVENT_TYPES[type]) {
-                    return interaction.reply({
-                        content: "Your selection was not recognized.",
-                        ephemeral: true
-                    });
-                }
-
-                if (action === "event_timezone") {
-                    if (![5, 10, 15, 20, 25, 30].includes(notifyMinutes)) {
-                        return interaction.reply({
-                            content: "Invalid notification timing. Please run /events again.",
-                            ephemeral: true
-                        });
-                    }
-
-                    const user = getUserSubscriptions(interaction.user.id);
-
-                    user.events[type] = {
-                        zone,
-                        city: selected[0],
-                        notifyMinutes
-                    };
-
-                    saveData();
-
-                    let confirmationSent = true;
-
-                    try {
-                        const confirmationEmbed = new EmbedBuilder()
-                            .setColor(PURPLE)
-                            .setTitle("OVERTURE | Registration Confirmed")
-                            .setDescription(
-                                `You are registered for **${EVENT_TYPES[type].label}** notifications.\n\n` +
-                                `Timezone: **${selected[0]}**\n` +
-                                `Reminder: **${notifyMinutes} minutes before the event**\n\n` +
-                                "OVERTURE will send you a separate DM when your selected reminder time arrives."
-                            )
-                            .setFooter({ text: "OVERTURE | Event Notifications" })
-                            .setTimestamp();
-
-                        await interaction.user.send({ embeds: [confirmationEmbed] });
-
-                        console.log(
-                            `REGISTRATION DM SENT: ${interaction.user.tag} | ${EVENT_TYPES[type].label} | ${notifyMinutes} minutes`
-                        );
-                    } catch (dmError) {
-                        confirmationSent = false;
-                        console.error(
-                            `REGISTRATION DM FAILED | User: ${interaction.user.id} | Code: ${dmError.code || "Unknown"} | ${dmError.message}`
-                        );
-                    }
-
-                    const nextEvent = getUpcomingEvents().find(
-                        item => item.type === type && item.start > new Date()
-                    );
-
-                    let nextStartText = "No upcoming start time found.";
-
-                    if (nextEvent) {
-                        nextStartText =
-                            `Next start: **${formatLocalEventTime(nextEvent.start, zone)}**`;
-                    }
-
-                    return interaction.update({
-                        content:
-                            `Your **${EVENT_TYPES[type].label}** subscription has been saved.\n\n` +
-                            `Timezone: **${selected[0]}**\n` +
-                            `DM reminder: **${notifyMinutes} minutes before**\n` +
-                            `${nextStartText}\n\n` +
-                            (confirmationSent
-                                ? "Your registration confirmation was sent to your DMs."
-                                : "Your subscription was saved, but Discord blocked the confirmation DM. Check your DM privacy settings."),
-                        components: []
-                    });
-                }
-
-                const user = getUserSubscriptions(interaction.user.id);
-                const previous = user.events[type] || {};
-
-                user.events[type] = {
-                    ...previous,
-                    zone,
-                    city: selected[0],
-                    notifyMinutes: previous.notifyMinutes || 5
-                };
-
-                saveData();
-
-                return interaction.update({
-                    content:
-                        `Your **${EVENT_TYPES[type].label}** timezone has been updated.\n` +
-                        `Timezone: **${selected[0]}**\n` +
-                        `DM reminder: **${user.events[type].notifyMinutes} minutes before**`,
-                    embeds: [subscriptionEmbed(interaction.user.id)],
-                    components: listEventMenu(interaction.user.id)
-                });
-            }
-
-            if (interaction.customId === "list_manage_event") {
-                const type = interaction.values[0];
-
-                if (!getUserSubscriptions(interaction.user.id).events[type]) {
-                    return interaction.update({
-                        content: "You no longer have that subscription.",
-                        embeds: [subscriptionEmbed(interaction.user.id)],
-                        components: listEventMenu(interaction.user.id)
-                    });
-                }
-
-                return interaction.update({
-                    content: `Manage your **${EVENT_TYPES[type].label}** subscription.`,
-                    embeds: [subscriptionEmbed(interaction.user.id)],
-                    components: managementButtons(type)
-                });
-            }
+            return interaction.update({
+                content:
+                    `Timezone: **${selected[0]} (${utcOffset(zone)})**\n\n` +
+                    "Choose your reminder interval.",
+                components: [
+                    new ActionRowBuilder().addComponents(reminderMenu)
+                ],
+                embeds: []
+            });
         }
 
-        // LIST BUTTONS
+        // SAVE REGISTRATION
+        if (interaction.isStringSelectMenu() &&
+            interaction.customId === "event_panel_reminder") {
 
-        if (interaction.isButton()) {
-            const [action, type] = interaction.customId.split(":");
+            const pending = pendingEventRegistrations.get(interaction.user.id);
+            const notifyMinutes = Number(interaction.values[0]);
 
-            if (!EVENT_TYPES[type]) return;
+            if (!pending || !pending.zone ||
+                ![5, 10, 15, 20, 25, 30].includes(notifyMinutes)) {
+
+                pendingEventRegistrations.delete(interaction.user.id);
+
+                return interaction.update({
+                    content: "Registration expired. Please start again.",
+                    components: [],
+                    embeds: []
+                });
+            }
 
             const user = getUserSubscriptions(interaction.user.id);
 
-            if (action === "list_change") {
-                if (!user.events[type]) {
-                    return interaction.reply({
-                        content: "You are not subscribed to this event.",
-                        ephemeral: true
-                    });
+            // Remove subscriptions no longer selected.
+            for (const type of Object.keys(user.events)) {
+                if (!pending.events.includes(type)) {
+                    delete user.events[type];
                 }
-
-                return interaction.update({
-                    content: `Choose your new timezone for **${EVENT_TYPES[type].label}**.`,
-                    embeds: [],
-                    components: timezoneRows(`list_timezone:${type}`)
-                });
             }
 
-            if (action === "list_remove") {
-                delete user.events[type];
-
-                if (Object.keys(user.events).length === 0) {
-                    delete data.subscriptions[interaction.user.id];
-                }
-
-                saveData();
-
-                return interaction.update({
-                    content: `Your **${EVENT_TYPES[type].label}** subscription has been removed.`,
-                    embeds: [],
-                    components: []
-                });
+            // Save all selected events.
+            for (const type of pending.events) {
+                user.events[type] = {
+                    zone: pending.zone,
+                    city: pending.city,
+                    notifyMinutes
+                };
             }
+
+            saveData();
+            pendingEventRegistrations.delete(interaction.user.id);
+
+            const labels = pending.events.map(type => EVENT_TYPES[type].label);
+
+            let dmSent = true;
+
+            try {
+                const confirmation = new EmbedBuilder()
+                    .setColor(PURPLE)
+                    .setTitle("OVERTURE | Notifications Saved")
+                    .setDescription(
+                        labels.map(label => `• **${label}**`).join("\n") +
+                        `\n\nTimezone: **${pending.city}**` +
+                        `\nReminder: **${notifyMinutes} minutes before**`
+                    )
+                    .setFooter({ text: "OVERTURE | Event Notifications" })
+                    .setTimestamp();
+
+                await interaction.user.send({ embeds: [confirmation] });
+            } catch (error) {
+                dmSent = false;
+                console.error("PANEL CONFIRMATION DM FAILED:", error);
+            }
+
+            return interaction.update({
+                content:
+                    "**Your event notification settings have been saved.**\n\n" +
+                    labels.map(label => `• ${label}`).join("\n") +
+                    `\n\nTimezone: **${pending.city}**` +
+                    `\nReminder: **${notifyMinutes} minutes before**\n\n` +
+                    (dmSent
+                        ? "A confirmation was sent to your DMs."
+                        : "Your settings were saved, but Discord blocked the confirmation DM."),
+                components: [],
+                embeds: []
+            });
         }
+
     } catch (error) {
         console.error("INTERACTION ERROR:", error);
 
