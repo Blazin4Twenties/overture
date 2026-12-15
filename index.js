@@ -202,6 +202,10 @@ function getUserSubscriptions(userId) {
 
 const commands = [
     new SlashCommandBuilder()
+        .setName("commands")
+        .setDescription("Display all OVERTURE commands and descriptions."),
+
+    new SlashCommandBuilder()
         .setName("events")
         .setDescription("Subscribe to OVERTURE event notifications.")
         .addStringOption(option =>
@@ -593,6 +597,41 @@ client.on("interactionCreate", async interaction => {
         // SLASH COMMANDS
 
         if (interaction.isChatInputCommand()) {
+            if (interaction.commandName === "commands") {
+                const embed = new EmbedBuilder()
+                    .setColor(PURPLE)
+                    .setTitle("OVERTURE | Command Directory")
+                    .setDescription(
+                        "Here are all available OVERTURE commands and their functions."
+                    )
+                    .addFields(
+                        {
+                            name: "GENERAL COMMANDS",
+                            value:
+                                "`/commands` - Display this command directory.\n" +
+                                "`/guild_events` - View upcoming Guild Battle events and start times.\n" +
+                                "`/events` - Subscribe to event reminders and choose your notification time.\n" +
+                                "`/list` - View, change, or remove your event subscriptions."
+                        },
+                        {
+                            name: "EVENT DEBUGGING",
+                            value:
+                                "`/event_debug status` - View scheduler status and upcoming events.\n" +
+                                "`/event_debug force_notify` - Send a test event notification to a selected user.\n" +
+                                "`/event_debug test_dm` - Test direct message delivery.\n" +
+                                "`/event_debug reset_notification` - Reset a user's next scheduled reminder.\n" +
+                                "`/event_debug restart_scheduler` - Restart the event notification scheduler."
+                        }
+                    )
+                    .setFooter({ text: "OVERTURE | Command Directory" })
+                    .setTimestamp();
+
+                return interaction.reply({
+                    embeds: [embed],
+                    ephemeral: true
+                });
+            }
+
             if (interaction.commandName === "guild_events") {
                 const eventMenu = new StringSelectMenuBuilder()
                     .setCustomId("guild_event_type")
