@@ -14,7 +14,9 @@ const {
     ActionRowBuilder,
     StringSelectMenuBuilder,
     ButtonBuilder,
-    ButtonStyle
+    ButtonStyle,
+    Partials,
+    PermissionsBitField
 } = require("discord.js");
 
 // ==========================================
@@ -36,8 +38,10 @@ const DATA_FILE = path.join(__dirname, "overture-data.json");
 const client = new Client({
     intents: [
         GatewayIntentBits.Guilds,
-        GatewayIntentBits.GuildMembers
-    ]
+        GatewayIntentBits.GuildMembers,
+        GatewayIntentBits.GuildMessageReactions
+    ],
+    partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User]
 });
 
 // ==========================================
@@ -164,7 +168,9 @@ function loadData() {
             return {
                 subscriptions: saved.subscriptions || {},
                 sentNotifications: saved.sentNotifications || [],
-                eventNames: saved.eventNames || {}
+                eventNames: saved.eventNames || {},
+                reactionPanels: saved.reactionPanels || {},
+                sentReactionReminders: saved.sentReactionReminders || []
             };
         }
     } catch (error) {
@@ -174,7 +180,9 @@ function loadData() {
     return {
         subscriptions: {},
         sentNotifications: [],
-        eventNames: {}
+        eventNames: {},
+        reactionPanels: {},
+        sentReactionReminders: []
     };
 }
 
@@ -212,6 +220,26 @@ const commands = [
     new SlashCommandBuilder()
         .setName("list")
         .setDescription("View and manage your event notification settings."),
+
+    new SlashCommandBuilder()
+        .setName("reaction")
+        .setDescription("Create and manage advanced reaction-role notification panels.")
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName("add")
+                .setDescription("Post a custom JSON reaction-role panel with scheduled reminders.")
+                .addChannelOption(option =>
+                    option.setName("channel")
+                        .setDescription("Channel where the panel will be posted.")
+                        .setRequired(true)
+                )
+                .addStringOption(option =>
+                    option.setName("json")
+                        .setDescription("Panel JSON. Supports embeds, custom emojis, roles, images and reminders.")
+                        .setRequired(true)
+                        .setMaxLength(4000)
+                )
+        ),
 
     new SlashCommandBuilder()
         .setName("event_setup")
@@ -573,10 +601,302 @@ function restartEventScheduler() {
 }
 const pendingEventRegistrations = new Map();
 
+// ==========================================
+// ADVANCED REACTION ROLES + TIMEZONE REMINDERS
+// ==========================================
+
+function reactionKey(emoji) {
+    if (!emoji) return "";
+    return emoji.id ? `id:${emoji.id}` : `name:${emoji.name}`;
+}
+
+function parseClockTime(value) {
+    const match = String(value || "").trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+    if (!match) throw new Error(`Invalid reminder time "${value}". Use a format such as 12:55 PM.`);
+    let hour = Number(match[1]);
+    const minute = Number(match[2]);
+    const meridiem = match[3].toUpperCase();
+    if (hour < 1 || hour > 12 || minute > 59) throw new Error(`Invalid reminder time "${value}".`);
+    if (meridiem === "AM" && hour === 12) hour = 0;
+    if (meridiem === "PM" && hour !== 12) hour += 12;
+    return { hour, minute };
+}
+
+function validateHttpUrl(value, label) {
+    if (!value) return;
+    let parsed;
+    try { parsed = new URL(value); } catch { throw new Error(`${label} must be a valid URL.`); }
+    if (!["http:", "https:"].includes(parsed.protocol)) throw new Error(`${label} must use HTTP or HTTPS.`);
+}
+
+function buildReactionEmbed(config) {
+    const embed = new EmbedBuilder();
+    if (config.title) embed.setTitle(String(config.title).slice(0, 256));
+    if (config.description) embed.setDescription(String(config.description).slice(0, 4096));
+    if (config.url) { validateHttpUrl(config.url, "embed.url"); embed.setURL(config.url); }
+    if (config.color !== undefined) {
+        const color = typeof config.color === "string"
+            ? Number.parseInt(config.color.replace(/^#/, "").replace(/^0x/i, ""), 16)
+            : Number(config.color);
+        if (!Number.isInteger(color) || color < 0 || color > 0xFFFFFF) throw new Error("Embed color must be a hex color such as #A020F0.");
+        embed.setColor(color);
+    }
+    if (config.timestamp) embed.setTimestamp(new Date(config.timestamp));
+    if (config.author) {
+        embed.setAuthor({
+            name: String(config.author.name || "OVERTURE").slice(0, 256),
+            ...(config.author.icon_url ? { iconURL: config.author.icon_url } : {}),
+            ...(config.author.url ? { url: config.author.url } : {})
+        });
+        if (config.author.icon_url) validateHttpUrl(config.author.icon_url, "author.icon_url");
+        if (config.author.url) validateHttpUrl(config.author.url, "author.url");
+    }
+    if (config.footer) {
+        embed.setFooter({
+            text: String(config.footer.text || "OVERTURE").slice(0, 2048),
+            ...(config.footer.icon_url ? { iconURL: config.footer.icon_url } : {})
+        });
+        if (config.footer.icon_url) validateHttpUrl(config.footer.icon_url, "footer.icon_url");
+    }
+    if (config.thumbnail) { validateHttpUrl(config.thumbnail, "thumbnail"); embed.setThumbnail(config.thumbnail); }
+    if (config.image) { validateHttpUrl(config.image, "image"); embed.setImage(config.image); }
+    if (Array.isArray(config.fields)) {
+        if (config.fields.length > 25) throw new Error("An embed supports up to 25 fields.");
+        embed.addFields(config.fields.map(field => ({
+            name: String(field.name || "Information").slice(0, 256),
+            value: String(field.value ?? " ").slice(0, 1024),
+            inline: Boolean(field.inline)
+        })));
+    }
+    return embed;
+}
+
+function validateReactionPanelJson(config) {
+    if (!config || typeof config !== "object" || Array.isArray(config)) {
+        throw new Error("JSON root must be an object.");
+    }
+    if (!Array.isArray(config.reactions) || config.reactions.length < 1 || config.reactions.length > 20) {
+        throw new Error("Add between 1 and 20 entries in reactions.");
+    }
+    if (!config.content && !config.embed && !(config.embeds || []).length) {
+        throw new Error("Add content, an embed, or an embeds array so the panel has something to display.");
+    }
+    const seen = new Set();
+    for (const entry of config.reactions) {
+        if (!entry || typeof entry.emoji !== "string" || !entry.emoji.trim()) {
+            throw new Error("Every reaction needs an emoji string.");
+        }
+        if (!/^\d{17,20}$/.test(String(entry.roleId || ""))) {
+            throw new Error(`Reaction ${entry.emoji} needs a valid Discord roleId.`);
+        }
+        const key = entry.emoji.match(/^<a?:\w+:(\d+)>$/)
+            ? `id:${entry.emoji.match(/^<a?:\w+:(\d+)>$/)[1]}`
+            : (/^\d{17,20}$/.test(entry.emoji) ? `id:${entry.emoji}` : `name:${entry.emoji}`);
+        if (seen.has(key)) throw new Error(`Duplicate reaction emoji: ${entry.emoji}`);
+        seen.add(key);
+    }
+    if (config.reminders !== undefined && !Array.isArray(config.reminders)) {
+        throw new Error("reminders must be an array.");
+    }
+    for (const reminder of config.reminders || []) {
+        parseClockTime(reminder.time);
+        if (reminder.timezone && reminder.timezone !== "all" &&
+            !TIMEZONES.some(([, zone]) => zone === reminder.timezone)) {
+            throw new Error(`Unknown timezone "${reminder.timezone}". Use "all" or an IANA timezone from the bot list.`);
+        }
+        if (reminder.mentionRoleIds !== undefined && !Array.isArray(reminder.mentionRoleIds)) {
+            throw new Error("mentionRoleIds must be an array of role ID strings.");
+        }
+        for (const roleId of reminder.mentionRoleIds || []) {
+            if (!/^\d{17,20}$/.test(String(roleId))) throw new Error(`Invalid mention role ID: ${roleId}`);
+        }
+    }
+    if ((config.embeds || []).length > 10) throw new Error("Discord allows up to 10 embeds per message.");
+}
+
+function getZonedClock(date, zone) {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: zone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23"
+    }).formatToParts(date);
+    const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+    return {
+        date: `${values.year}-${values.month}-${values.day}`,
+        hour: Number(values.hour),
+        minute: Number(values.minute)
+    };
+}
+
+async function checkReactionReminders() {
+    const now = new Date();
+    for (const panel of Object.values(data.reactionPanels || {})) {
+        if (!panel.reminders?.length) continue;
+        const channel = await client.channels.fetch(panel.channelId).catch(() => null);
+        if (!channel?.isTextBased() || !channel.send) continue;
+
+        for (const reminder of panel.reminders) {
+            const clock = parseClockTime(reminder.time);
+            const zones = reminder.timezone === "all" || !reminder.timezone
+                ? TIMEZONES
+                : TIMEZONES.filter(([, zone]) => zone === reminder.timezone);
+
+            for (const [city, zone] of zones) {
+                const local = getZonedClock(now, zone);
+                if (local.hour !== clock.hour || local.minute !== clock.minute) continue;
+
+                const key = `${panel.messageId}:${reminder.id}:${zone}:${local.date}`;
+                if (data.sentReactionReminders.includes(key)) continue;
+
+                const roleMentions = (reminder.mentionRoleIds || [])
+                    .map(id => `<@&${id}>`).join(" ");
+                const reminderText = (reminder.content || "Sword x Staff reminder: {time} ({timezone}).")
+                    .replaceAll("{timezone}", city)
+                    .replaceAll("{time}", reminder.time)
+                    .replaceAll("{date}", local.date);
+                const content = [roleMentions, reminderText].filter(Boolean).join("\n");
+
+                try {
+                    await channel.send({
+                        content: content.slice(0, 2000),
+                        allowedMentions: { roles: reminder.mentionRoleIds || [], parse: [] }
+                    });
+                    data.sentReactionReminders.push(key);
+                    if (data.sentReactionReminders.length > 10000) {
+                        data.sentReactionReminders = data.sentReactionReminders.slice(-8000);
+                    }
+                    saveData();
+                } catch (error) {
+                    console.error(`REACTION REMINDER FAILED | ${city} | ${error.message}`);
+                }
+            }
+        }
+    }
+}
+
+const reactionReminderScheduler = setInterval(() => {
+    checkReactionReminders().catch(error => console.error("REACTION REMINDER SCHEDULER:", error));
+}, 15000);
+reactionReminderScheduler.unref?.();
+
+client.on("messageReactionAdd", async (reaction, user) => {
+    try {
+        if (user.bot) return;
+        if (reaction.partial) await reaction.fetch();
+        if (reaction.message.partial) await reaction.message.fetch();
+        const panel = data.reactionPanels?.[reaction.message.id];
+        if (!panel || reaction.message.guildId !== panel.guildId) return;
+        const entry = panel.reactions.find(item => item.key === reactionKey(reaction.emoji));
+        if (!entry) return;
+        const member = await reaction.message.guild.members.fetch(user.id);
+        await member.roles.add(entry.roleId, `Reaction role panel ${reaction.message.id}`);
+    } catch (error) {
+        console.error("REACTION ROLE ADD FAILED:", error);
+    }
+});
+
+client.on("messageReactionRemove", async (reaction, user) => {
+    try {
+        if (user.bot) return;
+        if (reaction.partial) await reaction.fetch();
+        if (reaction.message.partial) await reaction.message.fetch();
+        const panel = data.reactionPanels?.[reaction.message.id];
+        if (!panel || reaction.message.guildId !== panel.guildId) return;
+        const entry = panel.reactions.find(item => item.key === reactionKey(reaction.emoji));
+        if (!entry) return;
+        const member = await reaction.message.guild.members.fetch(user.id);
+        await member.roles.remove(entry.roleId, `Reaction role panel ${reaction.message.id}`);
+    } catch (error) {
+        console.error("REACTION ROLE REMOVE FAILED:", error);
+    }
+});
+
 client.on("interactionCreate", async interaction => {
     try {
         // SLASH COMMANDS
         if (interaction.isChatInputCommand()) {
+
+            if (interaction.commandName === "reaction" && interaction.options.getSubcommand() === "add") {
+                if (!interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild)) {
+                    return interaction.reply({ content: "You need Manage Server permission to create reaction panels.", ephemeral: true });
+                }
+
+                const channel = interaction.options.getChannel("channel");
+                const rawJson = interaction.options.getString("json");
+                if (!channel?.isTextBased() || !channel.send) {
+                    return interaction.reply({ content: "Choose a text channel.", ephemeral: true });
+                }
+
+                let config;
+                try {
+                    config = JSON.parse(rawJson);
+                    validateReactionPanelJson(config);
+                } catch (error) {
+                    return interaction.reply({ content: `Invalid panel JSON: ${error.message}`, ephemeral: true });
+                }
+
+                await interaction.deferReply({ ephemeral: true });
+                try {
+                    const embeds = (config.embeds || []).map(buildReactionEmbed);
+                    if (config.embed) embeds.unshift(buildReactionEmbed(config.embed));
+                    if (embeds.length > 10) throw new Error("Discord allows up to 10 embeds per message.");
+
+                    const message = await channel.send({
+                        content: config.content ? String(config.content).slice(0, 2000) : undefined,
+                        embeds,
+                        allowedMentions: { parse: [], roles: [], users: [] }
+                    });
+
+                    const reactions = config.reactions.map(item => {
+                        const match = item.emoji.match(/^<a?:\w+:(\d+)>$/);
+                        const emojiId = match?.[1] || (/^\d{17,20}$/.test(item.emoji) ? item.emoji : null);
+                        const key = emojiId ? `id:${emojiId}` : `name:${item.emoji}`;
+                        return {
+                            key,
+                            emoji: item.emoji,
+                            roleId: String(item.roleId),
+                            label: String(item.label || item.emoji)
+                        };
+                    });
+
+                    for (const entry of reactions) {
+                        const emojiToAdd = entry.emoji.match(/^<a?:\w+:(\d+)>$/)?.[1] || entry.emoji;
+                        await message.react(emojiToAdd);
+                    }
+
+                    const reminders = (config.reminders || []).map((item, index) => ({
+                        id: String(item.id || `reminder-${index + 1}`),
+                        time: item.time,
+                        timezone: item.timezone || "all",
+                        content: item.content || "",
+                        mentionRoleIds: (item.mentionRoleIds || []).map(String)
+                    }));
+
+                    data.reactionPanels[message.id] = {
+                        messageId: message.id,
+                        guildId: interaction.guildId,
+                        channelId: channel.id,
+                        createdBy: interaction.user.id,
+                        reactions,
+                        reminders
+                    };
+                    saveData();
+
+                    return interaction.editReply(
+                        `Reaction panel posted in ${channel}.\n` +
+                        `Reaction roles: ${reactions.length}\n` +
+                        `Scheduled reminders: ${reminders.length}\n` +
+                        `Timezone coverage: ${reminders.some(item => item.timezone === "all") ? `all ${TIMEZONES.length} configured Sword x Staff timezones` : "selected timezone(s)"}`
+                    );
+                } catch (error) {
+                    console.error("REACTION PANEL CREATE FAILED:", error);
+                    return interaction.editReply(`Could not create the reaction panel: ${error.message}`);
+                }
+            }
 
             if (interaction.commandName === "commands") {
                 const embed = new EmbedBuilder()
@@ -584,6 +904,7 @@ client.on("interactionCreate", async interaction => {
                     .setTitle("OVERTURE | Commands")
                     .setDescription(
                         "**/event_setup** - Post the event registration panel.\n" +
+                        "**/reaction add** - Create custom reaction roles and timezone reminders from JSON.\n" +
                         "**/event_debug** - Administrative event tools.\n" +
                         "**/links** - View official Sword x Staff social links.\n" +
                         "**/commands** - View this command directory."
