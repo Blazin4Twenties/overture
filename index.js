@@ -209,7 +209,7 @@ const commands = [
         .setDescription("Display OVERTURE commands."),
 
     new SlashCommandBuilder()
-        .setName("timers")
+        .setName("war")
         .setDescription("Post a live Sword x Staff phase timer with game time and world clocks.")
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .addChannelOption(option =>
@@ -226,16 +226,6 @@ const commands = [
     new SlashCommandBuilder()
         .setName("list")
         .setDescription("View and manage your event notification settings."),
-
-    new SlashCommandBuilder()
-        .setName("event_setup")
-        .setDescription("Post the permanent event registration panel.")
-        .addChannelOption(option =>
-            option
-                .setName("channel")
-                .setDescription("Choose the registration channel.")
-                .setRequired(true)
-        ),
 
     new SlashCommandBuilder()
         .setName("event_debug")
@@ -732,7 +722,7 @@ client.on("interactionCreate", async interaction => {
         // SLASH COMMANDS
         if (interaction.isChatInputCommand()) {
 
-            if (interaction.commandName === "timers") {
+            if (interaction.commandName === "war") {
                 const channel = interaction.options.getChannel("channel") || interaction.channel;
 
                 if (!channel?.isTextBased()) {
@@ -740,7 +730,16 @@ client.on("interactionCreate", async interaction => {
                 }
 
                 try {
-                    const message = await channel.send({ embeds: buildTimerEmbeds() });
+                    const message = await channel.send({
+                        embeds: buildTimerEmbeds(),
+                        components: [new ActionRowBuilder().addComponents(
+                            new ButtonBuilder()
+                                .setCustomId("event_panel_register")
+                                .setLabel("Register / Manage Reminders")
+                                .setEmoji("\u{1F4C5}")
+                                .setStyle(ButtonStyle.Primary)
+                        )]
+                    });
                     data.timerPanels.push({ channelId: channel.id, messageId: message.id });
                     saveData();
                 } catch (error) {
@@ -752,7 +751,7 @@ client.on("interactionCreate", async interaction => {
                 }
 
                 return interaction.reply({
-                    content: `Live timer posted in ${channel}. It updates automatically.`,
+                    content: `War timer posted in ${channel}. It updates automatically.`,
                     ephemeral: true
                 });
             }
@@ -762,8 +761,7 @@ client.on("interactionCreate", async interaction => {
                     .setColor(PURPLE)
                     .setTitle("OVERTURE | Commands")
                     .setDescription(
-                        "**/timers** - Post live phase timers with world clocks.\n" +
-                        "**/event_setup** - Post the event registration panel.\n" +
+                        "**/war** - Post live war phase timers with reminder registration.\n" +
                         "**/event_debug** - Administrative event tools.\n" +
                         "**/links** - View official Sword x Staff social links.\n" +
                         "**/commands** - View this command directory."
@@ -829,54 +827,6 @@ client.on("interactionCreate", async interaction => {
                     ephemeral: true
                 });
             }
-            if (interaction.commandName === "event_setup") {
-                const channel = interaction.options.getChannel("channel");
-
-                if (!channel || !channel.isTextBased() || !channel.send) {
-                    return interaction.reply({
-                        content: "Select a valid text channel.",
-                        ephemeral: true
-                    });
-                }
-
-                const embed = new EmbedBuilder()
-                    .setColor(PURPLE)
-                    .setTitle("OVERTURE | Guild Battle Notifications")
-                    .setDescription(
-                        "Register for automatic Sword x Staff event reminders.\n\n" +
-                        "**Available events**\n" +
-                        "Registration\n" +
-                        "Matchmaking\n" +
-                        "Battle Phase\n\n" +
-                        "Select Register / Manage to choose one or more events."
-                    )
-                    .addFields({
-                        name: "PERSONAL NOTIFICATION SETTINGS",
-                        value:
-                            "Choose your timezone and reminder interval.\n" +
-                            "OVERTURE will send your reminders through direct messages."
-                    })
-                    .setFooter({ text: "OVERTURE | Event Registration" })
-                    .setTimestamp();
-
-                const row = new ActionRowBuilder().addComponents(
-                    new ButtonBuilder()
-                        .setCustomId("event_panel_register")
-                        .setLabel("Register / Manage")
-                        .setEmoji("📅")
-                        .setStyle(ButtonStyle.Primary)
-                );
-
-                const message = await channel.send({
-                    embeds: [embed],
-                    components: [row]
-                });
-
-                return interaction.reply({
-                    content: `Registration panel posted in ${channel}.`
-                });
-            }
-
             if (interaction.commandName === "event_debug") {
                 const action = interaction.options.getSubcommand();
 
