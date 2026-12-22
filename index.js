@@ -472,7 +472,6 @@ const GAME_ZONE = ["Game Time", "Etc/GMT+5"];
 const TIMER_ROWS = [GAME_ZONE, ...TIMEZONES.map(([city, zone]) => [city, zone])];
 const TIMER_PHASE_ICONS = { registration: "\u{1F4DD}", match: "\u{1F50D}", battle: "\u2694\uFE0F" };
 const TIMER_REFRESH_MS = 20 * 1000;
-const FIELD_LIMIT = 1024;
 
 function fmtTime(date, zone, withDay) {
     return new Intl.DateTimeFormat("en-US", {
@@ -482,10 +481,6 @@ function fmtTime(date, zone, withDay) {
         minute: "2-digit",
         hour12: true
     }).format(date);
-}
-
-function dayKey(date, zone) {
-    return new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short" }).format(date);
 }
 
 // Current (in progress) or next occurrence of a phase.
@@ -498,45 +493,33 @@ function getPhaseWindow(type, now = Date.now()) {
     return null;
 }
 
-// Splits rows into fields that each stay under Discord's field limit.
-function chunkFields(rows, makeLine, titlePrefix) {
-    const chunks = [];
-    let current = [];
-    let length = 0;
+function progressBar(fraction, size = 12) {
+    const filled = Math.round(Math.min(Math.max(fraction, 0), 1) * size);
+    return "\u25B0".repeat(filled) + "\u25B1".repeat(size - filled);
+}
 
-    for (const row of rows) {
-        const line = makeLine(row);
-        if (current.length && length + line.length + 1 > FIELD_LIMIT) {
-            chunks.push(current);
-            current = [];
-            length = 0;
-        }
-        current.push({ row, line });
-        length += line.length + 1;
+// Two-column monospace grid keeps the world clocks compact.
+function clockGrid(nowDate) {
+    const cells = TIMER_ROWS.map(([city, zone]) =>
+        `${city.padEnd(13)}${fmtTime(nowDate, zone).padStart(8)}`);
+    const lines = [];
+    for (let i = 0; i < cells.length; i += 2) {
+        lines.push(cells.slice(i, i + 2).join("  "));
     }
-    if (current.length) chunks.push(current);
-
-    return chunks.map((chunk, index) => ({
-        name: chunks.length > 1 ? `${titlePrefix} (${index + 1}/${chunks.length})` : titlePrefix,
-        value: chunk.map(item => item.line).join("\n")
-    }));
+    return "```\n" + lines.join("\n") + "\n```";
 }
 
 function buildTimerEmbeds() {
     const now = Date.now();
     const nowDate = new Date(now);
 
-    const clockEmbed = new EmbedBuilder()
+    const embed = new EmbedBuilder()
         .setColor(PURPLE)
         .setTitle("OVERTURE | Live Phase Timers")
         .setDescription(
-            "Sword x Staff Guild Battle. Game time is **UTC-5** year-round.\n" +
-            "\u{1F552} **Current time in every timezone** (updates every 20s):"
-        )
-        .addFields(chunkFields(TIMER_ROWS, ([city, zone]) =>
-            `**${city}** ${fmtTime(nowDate, zone)}`, "\u{1F310} Now"));
-
-    const embeds = [clockEmbed];
+            "Sword x Staff Guild Battle \u2022 Game time is **UTC-5**\n" +
+            "Times below show in **your local time**."
+        );
 
     for (const [type, config] of Object.entries(EVENT_TYPES)) {
         const window = getPhaseWindow(type, now);
@@ -544,30 +527,25 @@ function buildTimerEmbeds() {
 
         const startTs = Math.floor(window.start.getTime() / 1000);
         const endTs = Math.floor(window.end.getTime() / 1000);
-        const range = type !== "match";
+        const title = `${TIMER_PHASE_ICONS[type]} ${config.label} \u2022 ` +
+            (window.live ? "\u{1F7E2} LIVE" : "\u{1F7E1} Upcoming");
 
-        const makeLine = ([city, zone]) => {
-            const start = fmtTime(window.start, zone, true);
-            if (!range) return `**${city}** ${start}`;
-            const sameDay = dayKey(window.start, zone) === dayKey(window.end, zone);
-            return `**${city}** ${start} \u2192 ${fmtTime(window.end, zone, !sameDay)}`;
-        };
-
-        embeds.push(new EmbedBuilder()
-            .setColor(PURPLE)
-            .setTitle(`${TIMER_PHASE_ICONS[type]} ${config.label}`)
-            .setDescription(
-                (window.live
-                    ? "\u{1F7E2} **LIVE NOW**\n"
-                    : "\u{1F7E1} **UPCOMING**\n") +
-                `**${window.live ? "Started" : "Starts"}:** <t:${startTs}:F> (<t:${startTs}:R>)\n` +
-                `**Ends:** <t:${endTs}:F> (<t:${endTs}:R>)`
-            )
-            .addFields(chunkFields(TIMER_ROWS, makeLine, config.label.split(" ")[0])));
+        let value;
+        if (window.live) {
+            const fraction = (now - window.start.getTime()) / (window.end.getTime() - window.start.getTime());
+            value = `${progressBar(fraction)} ${Math.round(fraction * 100)}%\nEnds <t:${endTs}:R> (<t:${endTs}:t>)`;
+        } else {
+            value = `Starts <t:${startTs}:R>\n<t:${startTs}:F>`;
+        }
+        embed.addFields({ name: title, value });
     }
 
-    embeds[embeds.length - 1].setFooter({ text: "OVERTURE | Live Timers" });
-    return embeds;
+    embed.addFields({
+        name: "\u{1F310} World Clocks",
+        value: clockGrid(nowDate)
+    });
+    embed.setFooter({ text: "OVERTURE | Updates every 20s" });
+    return [embed];
 }
 
 async function refreshTimerPanels() {
