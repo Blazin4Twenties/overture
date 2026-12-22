@@ -51,10 +51,10 @@ const EVENT_TYPES = {
     registration: {
         label: "Registration",
         days: [6, 1, 3],
-        hour: 10,
-        minute: 0,
-        endHour: 10,
-        endMinute: 0,
+        hour: 8,
+        minute: 30,
+        endHour: 8,
+        endMinute: 30,
         endDayOffset: 1
     },
     match: {
