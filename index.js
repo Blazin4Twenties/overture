@@ -459,19 +459,20 @@ function formatLocalEventTime(date, zone) {
 // ==========================================
 
 const GAME_ZONE = ["Game Time", "Etc/GMT+5"];
-const TIMER_ROWS = [GAME_ZONE, ...TIMEZONES.map(([city, zone]) => [city, zone])];
 const TIMER_PHASE_ICONS = { registration: "\u{1F4DD}", match: "\u{1F50D}", battle: "\u2694\uFE0F" };
 const TIMER_REFRESH_MS = 20 * 1000;
-const FIELD_LIMIT = 1024;
 
 function fmtTime(date, zone, withDay) {
-    return new Intl.DateTimeFormat("en-US", {
+    const text = new Intl.DateTimeFormat("en-US", {
         timeZone: zone,
         ...(withDay ? { weekday: "short" } : {}),
         hour: "numeric",
         minute: "2-digit",
         hour12: true
     }).format(date);
+
+    // "Tue 8:30 AM" -> "Tue 8:30a" keeps rows short enough to scan.
+    return text.replace(/\s?AM$/, "a").replace(/\s?PM$/, "p");
 }
 
 function dayKey(date, zone) {
@@ -488,28 +489,25 @@ function getPhaseWindow(type, now = Date.now()) {
     return null;
 }
 
-// Splits rows into fields that each stay under Discord's field limit.
-function chunkFields(rows, makeLine, titlePrefix) {
-    const chunks = [];
-    let current = [];
-    let length = 0;
+const TIMER_REGIONS = [
+    ["\u{1F30E} Americas", zone => zone.startsWith("America/")],
+    ["\u{1F30D} Europe & Africa", zone => zone.startsWith("Europe/") || zone.startsWith("Atlantic/")],
+    ["\u{1F30F} Asia", zone => zone.startsWith("Asia/")],
+    ["\u{1F30A} Oceania & Pacific", zone =>
+        zone.startsWith("Australia/") || zone.startsWith("Pacific/") || zone.startsWith("Etc/")]
+];
 
-    for (const row of rows) {
-        const line = makeLine(row);
-        if (current.length && length + line.length + 1 > FIELD_LIMIT) {
-            chunks.push(current);
-            current = [];
-            length = 0;
-        }
-        current.push({ row, line });
-        length += line.length + 1;
-    }
-    if (current.length) chunks.push(current);
+const CITY_WIDTH = Math.max(...TIMEZONES.map(([city]) => city.length));
 
-    return chunks.map((chunk, index) => ({
-        name: chunks.length > 1 ? `${titlePrefix} (${index + 1}/${chunks.length})` : titlePrefix,
-        value: chunk.map(item => item.line).join("\n")
-    }));
+// One aligned code block per region so columns line up and are easy to scan.
+function regionFields(makeText) {
+    return TIMER_REGIONS.map(([name, matches]) => {
+        const lines = TIMEZONES
+            .filter(([, zone]) => matches(zone))
+            .map(([city, zone]) => `${city.padEnd(CITY_WIDTH)}  ${makeText(zone)}`);
+
+        return { name, value: "```\n" + lines.join("\n") + "\n```" };
+    });
 }
 
 function buildTimerEmbeds() {
@@ -518,13 +516,14 @@ function buildTimerEmbeds() {
 
     const clockEmbed = new EmbedBuilder()
         .setColor(PURPLE)
-        .setTitle("OVERTURE | Live Phase Timers")
+        .setTitle("OVERTURE | War Timers")
         .setDescription(
-            "Sword x Staff Guild Battle. Game time is **UTC-5** year-round.\n" +
-            "\u{1F552} **Current time in every timezone** (updates every 20s):"
+            "Sword x Staff Guild Battle \u2022 Game time is **UTC-5** year-round\n" +
+            `\u{1F3AE} **Game clock now:** ${fmtTime(nowDate, GAME_ZONE[1], true)}\n\n` +
+            "Times below are shown for each timezone and update automatically.\n" +
+            "**Current time**"
         )
-        .addFields(chunkFields(TIMER_ROWS, ([city, zone]) =>
-            `**${city}** ${fmtTime(nowDate, zone)}`, "\u{1F310} Now"));
+        .addFields(regionFields(zone => fmtTime(nowDate, zone)));
 
     const embeds = [clockEmbed];
 
@@ -536,24 +535,23 @@ function buildTimerEmbeds() {
         const endTs = Math.floor(window.end.getTime() / 1000);
         const range = type !== "match";
 
-        const makeLine = ([city, zone]) => {
+        const makeText = zone => {
             const start = fmtTime(window.start, zone, true);
-            if (!range) return `**${city}** ${start}`;
+            if (!range) return start;
             const sameDay = dayKey(window.start, zone) === dayKey(window.end, zone);
-            return `**${city}** ${start} \u2192 ${fmtTime(window.end, zone, !sameDay)}`;
+            return `${start} \u2192 ${fmtTime(window.end, zone, !sameDay)}`;
         };
 
         embeds.push(new EmbedBuilder()
-            .setColor(PURPLE)
+            .setColor(window.live ? 0x2ECC71 : PURPLE)
             .setTitle(`${TIMER_PHASE_ICONS[type]} ${config.label}`)
             .setDescription(
-                (window.live
-                    ? "\u{1F7E2} **LIVE NOW**\n"
-                    : "\u{1F7E1} **UPCOMING**\n") +
+                (window.live ? "\u{1F7E2} **LIVE NOW**" : "\u{1F7E1} **UPCOMING**") + "\n" +
                 `**${window.live ? "Started" : "Starts"}:** <t:${startTs}:F> (<t:${startTs}:R>)\n` +
-                `**Ends:** <t:${endTs}:F> (<t:${endTs}:R>)`
+                `**Ends:** <t:${endTs}:F> (<t:${endTs}:R>)\n` +
+                `\u{1F3AE} **Game time:** ${makeText(GAME_ZONE[1])}`
             )
-            .addFields(chunkFields(TIMER_ROWS, makeLine, config.label.split(" ")[0])));
+            .addFields(regionFields(makeText)));
     }
 
     embeds[embeds.length - 1].setFooter({ text: "OVERTURE | Live Timers" });
