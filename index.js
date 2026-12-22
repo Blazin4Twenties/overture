@@ -498,15 +498,23 @@ function progressBar(fraction, size = 12) {
     return "\u25B0".repeat(filled) + "\u25B1".repeat(size - filled);
 }
 
-// Two-column monospace grid keeps the world clocks compact.
-function clockGrid(nowDate) {
-    const cells = TIMER_ROWS.map(([city, zone]) =>
-        `${city.padEnd(13)}${fmtTime(nowDate, zone).padStart(8)}`);
-    const lines = [];
-    for (let i = 0; i < cells.length; i += 2) {
-        lines.push(cells.slice(i, i + 2).join("  "));
+// One line per zone: name, local time, then active (green) / inactive (red) per phase.
+function clockFields(nowDate, phaseLive) {
+    const lines = TIMER_ROWS.map(([city, zone]) => {
+        const dots = Object.keys(EVENT_TYPES)
+            .map(type => `${TIMER_PHASE_ICONS[type]}${phaseLive[type] ? "\u{1F7E2}" : "\u{1F534}"}`)
+            .join(" ");
+        return `**${city}**\n${fmtTime(nowDate, zone)} ${dots}`;
+    });
+    const fields = [];
+    for (let i = 0; i < lines.length; i += 6) {
+        fields.push({
+            name: i === 0 ? "\u{1F310} World Clocks" : "\u200B",
+            value: lines.slice(i, i + 6).join("\n"),
+            inline: true
+        });
     }
-    return "```\n" + lines.join("\n") + "\n```";
+    return fields;
 }
 
 function buildTimerEmbeds() {
@@ -518,11 +526,15 @@ function buildTimerEmbeds() {
         .setTitle("OVERTURE | Live Phase Timers")
         .setDescription(
             "Sword x Staff Guild Battle \u2022 Game time is **UTC-5**\n" +
-            "Times below show in **your local time**."
+            "Times below show in **your local time**.\n" +
+            "\u{1F4DD} Registration \u2022 \u{1F50D} Matchmaking \u2022 \u2694\uFE0F Battle\n" +
+            "\u{1F7E2} active \u2022 \u{1F534} inactive"
         );
 
+    const phaseLive = {};
     for (const [type, config] of Object.entries(EVENT_TYPES)) {
         const window = getPhaseWindow(type, now);
+        phaseLive[type] = !!window?.live;
         if (!window) continue;
 
         const startTs = Math.floor(window.start.getTime() / 1000);
@@ -540,10 +552,7 @@ function buildTimerEmbeds() {
         embed.addFields({ name: title, value });
     }
 
-    embed.addFields({
-        name: "\u{1F310} World Clocks",
-        value: clockGrid(nowDate)
-    });
+    embed.addFields(clockFields(nowDate, phaseLive));
     embed.setFooter({ text: "OVERTURE | Updates every 20s" });
     return [embed];
 }
