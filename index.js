@@ -506,14 +506,15 @@ function clockFields(nowDate, phaseLive) {
             .join(" ");
         return `**${city}**\n${fmtTime(nowDate, zone)} ${dots}`;
     });
-    const fields = [];
-    for (let i = 0; i < lines.length; i += 6) {
-        fields.push({
+    // Two columns, filled left to right in equal halves.
+    const half = Math.ceil(lines.length / 2);
+    const fields = [lines.slice(0, half), lines.slice(half)]
+        .filter(column => column.length)
+        .map((column, i) => ({
             name: i === 0 ? "\u{1F310} World Clocks" : "\u200B",
-            value: lines.slice(i, i + 6).join("\n"),
+            value: column.join("\n\n"),
             inline: true
-        });
-    }
+        }));
     return fields;
 }
 
