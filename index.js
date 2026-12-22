@@ -14,8 +14,7 @@ const {
     ActionRowBuilder,
     StringSelectMenuBuilder,
     ButtonBuilder,
-    ButtonStyle,
-    PermissionFlagsBits
+    ButtonStyle
 } = require("discord.js");
 
 // ==========================================
@@ -167,8 +166,7 @@ function loadData() {
             return {
                 subscriptions: saved.subscriptions || {},
                 sentNotifications: saved.sentNotifications || [],
-                eventNames: saved.eventNames || {},
-                timerPanels: saved.timerPanels || []
+                eventNames: saved.eventNames || {}
             };
         }
     } catch (error) {
@@ -178,8 +176,7 @@ function loadData() {
     return {
         subscriptions: {},
         sentNotifications: [],
-        eventNames: {},
-        timerPanels: []
+        eventNames: {}
     };
 }
 
@@ -209,17 +206,6 @@ const commands = [
     new SlashCommandBuilder()
         .setName("commands")
         .setDescription("Display OVERTURE commands."),
-
-    new SlashCommandBuilder()
-        .setName("timers")
-        .setDescription("Post a live Sword x Staff phase timer with game time and world clocks.")
-        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
-        .addChannelOption(option =>
-            option
-                .setName("channel")
-                .setDescription("Channel to post in (defaults to this channel).")
-                .setRequired(false)
-        ),
 
     new SlashCommandBuilder()
         .setName("links")
@@ -467,152 +453,6 @@ function formatLocalEventTime(date, zone) {
 }
 
 // ==========================================
-// LIVE PHASE TIMERS
-// Game clock + main player-region clocks, split across embeds in one message.
-// ==========================================
-
-const GAME_ZONE = ["Game Time", "Etc/GMT+5"];
-// Main player regions only: North America, Europe, Southeast Asia, East Asia.
-const TIMER_ROWS = [
-    GAME_ZONE,
-    ["Los Angeles", "America/Los_Angeles"],
-    ["Denver", "America/Denver"],
-    ["Chicago", "America/Chicago"],
-    ["New York", "America/New_York"],
-    ["London", "Europe/London"],
-    ["Paris", "Europe/Paris"],
-    ["Athens", "Europe/Athens"],
-    ["Bangkok", "Asia/Bangkok"],
-    ["Singapore", "Asia/Singapore"],
-    ["Hong Kong", "Asia/Hong_Kong"],
-    ["Tokyo", "Asia/Tokyo"]
-];
-const TIMER_PHASE_ICONS = { registration: "\u{1F4DD}", match: "\u{1F50D}", battle: "\u2694\uFE0F" };
-const TIMER_REFRESH_MS = 20 * 1000;
-
-function fmtTime(date, zone, withDay) {
-    return new Intl.DateTimeFormat("en-US", {
-        timeZone: zone,
-        ...(withDay ? { weekday: "short" } : {}),
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true
-    }).format(date);
-}
-
-// Current (in progress) or next occurrence of a phase.
-function getPhaseWindow(type, now = Date.now()) {
-    for (const event of getUpcomingEvents().filter(item => item.type === type)) {
-        // Matchmaking has no end in the schedule; it runs until Battle Phase.
-        const end = event.end || new Date(event.start.getTime() + 90 * 60 * 1000);
-        if (end.getTime() > now) return { start: event.start, end, live: event.start.getTime() <= now };
-    }
-    return null;
-}
-
-function progressBar(fraction, size = 12) {
-    const filled = Math.round(Math.min(Math.max(fraction, 0), 1) * size);
-    return "\u25B0".repeat(filled) + "\u25B1".repeat(size - filled);
-}
-
-const PHASE_ICONS = { registration: "\u{1F7E1}", match: "\u{1F534}", battle: "\u{1F7E2}" };
-const IDLE_ICON = "\u26AA";
-
-// Game-wide phase in progress right now (same instant for every zone), or null between phases.
-function currentPhase(now = Date.now()) {
-    for (const type of ["battle", "match", "registration"]) {
-        const window = getPhaseWindow(type, now);
-        if (window?.live) return { type, ...window };
-    }
-    return null;
-}
-
-// Compact local time like "10a" or "6:30p" so rows fit on mobile.
-function shortTime(date, zone) {
-    const parts = new Intl.DateTimeFormat("en-US", {
-        timeZone: zone, hour: "numeric", minute: "2-digit", hour12: true
-    }).formatToParts(date);
-    const get = t => parts.find(p => p.type === t).value;
-    const minute = get("minute") === "00" ? "" : `:${get("minute")}`;
-    return `${get("hour")}${minute}${get("dayPeriod")[0].toLowerCase()}`;
-}
-
-// One row per zone: phase icon, city, local time, and the current phase's start-end in that zone.
-function clockFields(nowDate, phase) {
-    const icon = phase ? PHASE_ICONS[phase.type] : IDLE_ICON;
-    const rows = TIMER_ROWS.slice(1).map(([city, zone]) => [
-        city,
-        fmtTime(nowDate, zone),
-        phase ? `${shortTime(phase.start, zone)}-${shortTime(phase.end, zone)}` : ""
-    ]);
-    const cityWidth = Math.max(...rows.map(([city]) => city.length)) + 1;
-    const timeWidth = Math.max(...rows.map(([, time]) => time.length)) + 1;
-    const lines = rows.map(([city, time, range]) =>
-        `${icon} ${city.padEnd(cityWidth)}${time.padEnd(timeWidth)}${range}`.trimEnd());
-    const half = Math.ceil(lines.length / 2);
-    return [lines.slice(0, half), lines.slice(half)]
-        .filter(column => column.length)
-        .map((column, i) => ({
-            name: i === 0 ? "\u{1F310} World Clocks (current phase window, local)" : "\u200B",
-            value: "```\n" + column.join("\n") + "\n```",
-            inline: false
-        }));
-}
-
-function buildTimerEmbeds() {
-    const nowDate = new Date();
-    const phase = currentPhase(nowDate.getTime());
-    const phaseText = phase
-        ? `${PHASE_ICONS[phase.type]} **${EVENT_TYPES[phase.type].label}**`
-        : `${IDLE_ICON} **No active phase**`;
-
-    const embed = new EmbedBuilder()
-        .setColor(PURPLE)
-        .setTitle("OVERTURE | Live Phase Timers")
-        .setDescription(
-            `\u{1F550} **Game Time (UTC-5): ${fmtTime(nowDate, GAME_ZONE[1])}**\nCurrent phase: ${phaseText}\n\n` +
-            "\u{1F7E1} Registration\n\u{1F534} Matchmaking\n\u{1F7E2} Battle Phase\n\u26AA No active phase"
-        );
-
-    embed.addFields(clockFields(nowDate, phase));
-    embed.setFooter({ text: "OVERTURE | Updates every 20s" });
-    return [embed];
-}
-
-async function refreshTimerPanels() {
-    if (!data.timerPanels.length) return;
-
-    const embeds = buildTimerEmbeds();
-    let changed = false;
-
-    for (const panel of [...data.timerPanels]) {
-        try {
-            const channel = await client.channels.fetch(panel.channelId);
-            const message = await channel.messages.fetch(panel.messageId);
-            await message.edit({ embeds });
-        } catch (error) {
-            // 10003/10008/50001 = channel or message deleted or inaccessible; drop the panel.
-            if ([10003, 10008, 50001].includes(error.code)) {
-                data.timerPanels = data.timerPanels.filter(item => item !== panel);
-                changed = true;
-            } else {
-                console.error("TIMER REFRESH ERROR:", error.message);
-            }
-        }
-    }
-
-    if (changed) saveData();
-}
-
-function startTimerRefresh() {
-    const interval = setInterval(() => {
-        refreshTimerPanels().catch(error => console.error("TIMER ERROR:", error));
-    }, TIMER_REFRESH_MS);
-    interval.unref?.();
-    refreshTimerPanels().catch(error => console.error("TIMER ERROR:", error));
-}
-
-// ==========================================
 // EVENT NOTIFICATIONS
 // ==========================================
 
@@ -741,37 +581,11 @@ client.on("interactionCreate", async interaction => {
         // SLASH COMMANDS
         if (interaction.isChatInputCommand()) {
 
-            if (interaction.commandName === "timers") {
-                const channel = interaction.options.getChannel("channel") || interaction.channel;
-
-                if (!channel?.isTextBased()) {
-                    return interaction.reply({ content: "Choose a text channel.", ephemeral: true });
-                }
-
-                try {
-                    const message = await channel.send({ embeds: buildTimerEmbeds() });
-                    data.timerPanels.push({ channelId: channel.id, messageId: message.id });
-                    saveData();
-                } catch (error) {
-                    console.error("TIMER POST ERROR:", error);
-                    return interaction.reply({
-                        content: "I couldn't post there. Check my permissions in that channel.",
-                        ephemeral: true
-                    });
-                }
-
-                return interaction.reply({
-                    content: `Live timer posted in ${channel}. It updates automatically.`,
-                    ephemeral: true
-                });
-            }
-
             if (interaction.commandName === "commands") {
                 const embed = new EmbedBuilder()
                     .setColor(PURPLE)
                     .setTitle("OVERTURE | Commands")
                     .setDescription(
-                        "**/timers** - Post live phase timers with world clocks.\n" +
                         "**/event_setup** - Post the event registration panel.\n" +
                         "**/event_debug** - Administrative event tools.\n" +
                         "**/links** - View official Sword x Staff social links.\n" +
@@ -1514,7 +1328,6 @@ client.once("clientReady", async () => {
     try {
         await registerCommands();
         startEventScheduler();
-        startTimerRefresh();
         console.log("EVENT SCHEDULER STARTED.");
     } catch (error) {
         console.error("STARTUP ERROR:", error);
