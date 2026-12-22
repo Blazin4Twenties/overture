@@ -498,24 +498,19 @@ function progressBar(fraction, size = 12) {
     return "\u25B0".repeat(filled) + "\u25B1".repeat(size - filled);
 }
 
-// One line per zone: name, local time, then active (green) / inactive (red) per phase.
-function clockFields(nowDate, phaseLive) {
-    const lines = TIMER_ROWS.map(([city, zone]) => {
-        const dots = Object.keys(EVENT_TYPES)
-            .map(type => `${TIMER_PHASE_ICONS[type]}${phaseLive[type] ? "\u{1F7E2}" : "\u{1F534}"}`)
-            .join(" ");
-        return `**${city}**\n${fmtTime(nowDate, zone)} ${dots}`;
-    });
-    // Two columns, filled left to right in equal halves.
+// Compact "City  time" rows in monospace so the timezone and its time sit side by side.
+function clockFields(nowDate) {
+    const rows = TIMER_ROWS.slice(1).map(([city, zone]) => [city, fmtTime(nowDate, zone)]);
+    const width = Math.max(...rows.map(([city]) => city.length)) + 2;
+    const lines = rows.map(([city, time]) => city.padEnd(width) + time);
     const half = Math.ceil(lines.length / 2);
-    const fields = [lines.slice(0, half), lines.slice(half)]
+    return [lines.slice(0, half), lines.slice(half)]
         .filter(column => column.length)
         .map((column, i) => ({
             name: i === 0 ? "\u{1F310} World Clocks" : "\u200B",
-            value: column.join("\n\n"),
+            value: "```\n" + column.join("\n") + "\n```",
             inline: true
         }));
-    return fields;
 }
 
 function buildTimerEmbeds() {
@@ -524,13 +519,7 @@ function buildTimerEmbeds() {
 
     const embed = new EmbedBuilder()
         .setColor(PURPLE)
-        .setTitle("OVERTURE | Live Phase Timers")
-        .setDescription(
-            "Sword x Staff Guild Battle \u2022 Game time is **UTC-5**\n" +
-            "Times below show in **your local time**.\n" +
-            "\u{1F4DD} Registration \u2022 \u{1F50D} Matchmaking \u2022 \u2694\uFE0F Battle\n" +
-            "\u{1F7E2} active \u2022 \u{1F534} inactive"
-        );
+        .setTitle("OVERTURE | Live Phase Timers");
 
     const phaseLive = {};
     for (const [type, config] of Object.entries(EVENT_TYPES)) {
@@ -553,7 +542,14 @@ function buildTimerEmbeds() {
         embed.addFields({ name: title, value });
     }
 
-    embed.addFields(clockFields(nowDate, phaseLive));
+    const status = Object.entries(EVENT_TYPES)
+        .map(([type]) => `${TIMER_PHASE_ICONS[type]} ${phaseLive[type] ? "\u{1F7E2}" : "\u{1F534}"}`)
+        .join("  ");
+    embed.setDescription(
+        `\u{1F550} **Game Time (UTC-5): ${fmtTime(nowDate, GAME_ZONE[1])}**\n` +
+        `${status}  (\u{1F7E2} active \u2022 \u{1F534} inactive)`
+    );
+    embed.addFields(clockFields(nowDate));
     embed.setFooter({ text: "OVERTURE | Updates every 20s" });
     return [embed];
 }
