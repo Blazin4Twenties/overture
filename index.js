@@ -468,11 +468,25 @@ function formatLocalEventTime(date, zone) {
 
 // ==========================================
 // LIVE PHASE TIMERS
-// Game clock + every supported timezone, split across embeds in one message.
+// Game clock + main player-region clocks, split across embeds in one message.
 // ==========================================
 
 const GAME_ZONE = ["Game Time", "Etc/GMT+5"];
-const TIMER_ROWS = [GAME_ZONE, ...TIMEZONES.map(([city, zone]) => [city, zone])];
+// Main player regions only: North America, Europe, Southeast Asia, East Asia.
+const TIMER_ROWS = [
+    GAME_ZONE,
+    ["Los Angeles", "America/Los_Angeles"],
+    ["Denver", "America/Denver"],
+    ["Chicago", "America/Chicago"],
+    ["New York", "America/New_York"],
+    ["London", "Europe/London"],
+    ["Paris", "Europe/Paris"],
+    ["Athens", "Europe/Athens"],
+    ["Bangkok", "Asia/Bangkok"],
+    ["Singapore", "Asia/Singapore"],
+    ["Hong Kong", "Asia/Hong_Kong"],
+    ["Tokyo", "Asia/Tokyo"]
+];
 const TIMER_PHASE_ICONS = { registration: "\u{1F4DD}", match: "\u{1F50D}", battle: "\u2694\uFE0F" };
 const TIMER_REFRESH_MS = 20 * 1000;
 
