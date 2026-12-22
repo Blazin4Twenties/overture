@@ -47,28 +47,30 @@ const client = new Client({
 // ==========================================
 
 const EVENT_TYPES = {
+    // Official schedule is UTC+9 (Mon/Wed/Fri); converted here to UTC-5 (14h earlier).
     registration: {
         label: "Registration",
-        days: [0, 2, 4],
-        hour: 8,
-        minute: 30,
-        endHour: 8,
-        endMinute: 30,
+        days: [6, 1, 3],
+        hour: 10,
+        minute: 0,
+        endHour: 10,
+        endMinute: 0,
         endDayOffset: 1
     },
     match: {
         label: "Matchmaking",
-        days: [1, 3, 5],
-        hour: 8,
+        days: [0, 2, 4],
+        hour: 18,
         minute: 30
     },
     battle: {
         label: "Battle Phase",
-        days: [1, 3, 5],
-        hour: 10,
+        days: [0, 2, 4],
+        hour: 20,
         minute: 0,
-        endHour: 22,
-        endMinute: 0
+        endHour: 8,
+        endMinute: 0,
+        endDayOffset: 1
     }
 };
 
@@ -412,7 +414,8 @@ function getUpcomingEvents() {
 
     const results = [];
 
-    for (let offset = 0; offset < 8; offset++) {
+    // Start at -1 so phases that began yesterday and are still running are included.
+    for (let offset = -1; offset < 8; offset++) {
         const day = new Date(gameTime);
         day.setUTCDate(day.getUTCDate() + offset);
 
@@ -498,31 +501,45 @@ function progressBar(fraction, size = 12) {
     return "\u25B0".repeat(filled) + "\u25B1".repeat(size - filled);
 }
 
-// Phase in effect for a zone's local clock, using the same weekly schedule as the game.
-function phaseIcon(date, zone) {
-    const parts = new Intl.DateTimeFormat("en-US", {
-        timeZone: zone, weekday: "short", hour: "numeric", minute: "numeric", hourCycle: "h23"
-    }).formatToParts(date);
-    const get = t => parts.find(p => p.type === t).value;
-    const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(get("weekday"));
-    const mins = Number(get("hour")) * 60 + Number(get("minute"));
-    if ([1, 3, 5].includes(day)) {
-        if (mins >= 10 * 60 && mins < 22 * 60) return "\u{1F7E2}";
-        if (mins >= 8 * 60 + 30 && mins < 10 * 60) return "\u{1F534}";
+const PHASE_ICONS = { registration: "\u{1F7E1}", match: "\u{1F534}", battle: "\u{1F7E2}" };
+const IDLE_ICON = "\u26AA";
+
+// Game-wide phase in progress right now (same instant for every zone), or null between phases.
+function currentPhase(now = Date.now()) {
+    for (const type of ["battle", "match", "registration"]) {
+        const window = getPhaseWindow(type, now);
+        if (window?.live) return { type, ...window };
     }
-    return "\u{1F7E1}";
+    return null;
 }
 
-// Compact "circle City  time" rows in monospace so the zone, its phase and time sit together.
-function clockFields(nowDate) {
-    const rows = TIMER_ROWS.slice(1).map(([city, zone]) => [phaseIcon(nowDate, zone), city, fmtTime(nowDate, zone)]);
-    const width = Math.max(...rows.map(([, city]) => city.length)) + 2;
-    const lines = rows.map(([icon, city, time]) => `${icon} ${city.padEnd(width)}${time}`);
+// Compact local time like "10a" or "6:30p" so rows fit on mobile.
+function shortTime(date, zone) {
+    const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: zone, hour: "numeric", minute: "2-digit", hour12: true
+    }).formatToParts(date);
+    const get = t => parts.find(p => p.type === t).value;
+    const minute = get("minute") === "00" ? "" : `:${get("minute")}`;
+    return `${get("hour")}${minute}${get("dayPeriod")[0].toLowerCase()}`;
+}
+
+// One row per zone: phase icon, city, local time, and the current phase's start-end in that zone.
+function clockFields(nowDate, phase) {
+    const icon = phase ? PHASE_ICONS[phase.type] : IDLE_ICON;
+    const rows = TIMER_ROWS.slice(1).map(([city, zone]) => [
+        city,
+        fmtTime(nowDate, zone),
+        phase ? `${shortTime(phase.start, zone)}-${shortTime(phase.end, zone)}` : ""
+    ]);
+    const cityWidth = Math.max(...rows.map(([city]) => city.length)) + 1;
+    const timeWidth = Math.max(...rows.map(([, time]) => time.length)) + 1;
+    const lines = rows.map(([city, time, range]) =>
+        `${icon} ${city.padEnd(cityWidth)}${time.padEnd(timeWidth)}${range}`.trimEnd());
     const half = Math.ceil(lines.length / 2);
     return [lines.slice(0, half), lines.slice(half)]
         .filter(column => column.length)
         .map((column, i) => ({
-            name: i === 0 ? "\u{1F310} World Clocks" : "\u200B",
+            name: i === 0 ? "\u{1F310} World Clocks (current phase window, local)" : "\u200B",
             value: "```\n" + column.join("\n") + "\n```",
             inline: false
         }));
@@ -530,16 +547,20 @@ function clockFields(nowDate) {
 
 function buildTimerEmbeds() {
     const nowDate = new Date();
+    const phase = currentPhase(nowDate.getTime());
+    const phaseText = phase
+        ? `${PHASE_ICONS[phase.type]} **${EVENT_TYPES[phase.type].label}**`
+        : `${IDLE_ICON} **No active phase**`;
 
     const embed = new EmbedBuilder()
         .setColor(PURPLE)
         .setTitle("OVERTURE | Live Phase Timers")
         .setDescription(
-            `\u{1F550} **Game Time (UTC-5): ${fmtTime(nowDate, GAME_ZONE[1])}** ${phaseIcon(nowDate, GAME_ZONE[1])}\n\n` +
-            "\u{1F7E1} Registration\n\u{1F534} Matchmaking\n\u{1F7E2} Battle Phase"
+            `\u{1F550} **Game Time (UTC-5): ${fmtTime(nowDate, GAME_ZONE[1])}**\nCurrent phase: ${phaseText}\n\n` +
+            "\u{1F7E1} Registration\n\u{1F534} Matchmaking\n\u{1F7E2} Battle Phase\n\u26AA No active phase"
         );
 
-    embed.addFields(clockFields(nowDate));
+    embed.addFields(clockFields(nowDate, phase));
     embed.setFooter({ text: "OVERTURE | Updates every 20s" });
     return [embed];
 }
