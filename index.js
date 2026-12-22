@@ -498,57 +498,47 @@ function progressBar(fraction, size = 12) {
     return "\u25B0".repeat(filled) + "\u25B1".repeat(size - filled);
 }
 
-// Compact "City  time" rows in monospace so the timezone and its time sit side by side.
+// Phase in effect for a zone's local clock, using the same weekly schedule as the game.
+function phaseIcon(date, zone) {
+    const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: zone, weekday: "short", hour: "numeric", minute: "numeric", hourCycle: "h23"
+    }).formatToParts(date);
+    const get = t => parts.find(p => p.type === t).value;
+    const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(get("weekday"));
+    const mins = Number(get("hour")) * 60 + Number(get("minute"));
+    if ([1, 3, 5].includes(day)) {
+        if (mins >= 10 * 60 && mins < 22 * 60) return "\u{1F7E2}";
+        if (mins >= 8 * 60 + 30 && mins < 10 * 60) return "\u{1F534}";
+    }
+    return "\u{1F7E1}";
+}
+
+// Compact "circle City  time" rows in monospace so the zone, its phase and time sit together.
 function clockFields(nowDate) {
-    const rows = TIMER_ROWS.slice(1).map(([city, zone]) => [city, fmtTime(nowDate, zone)]);
-    const width = Math.max(...rows.map(([city]) => city.length)) + 2;
-    const lines = rows.map(([city, time]) => city.padEnd(width) + time);
+    const rows = TIMER_ROWS.slice(1).map(([city, zone]) => [phaseIcon(nowDate, zone), city, fmtTime(nowDate, zone)]);
+    const width = Math.max(...rows.map(([, city]) => city.length)) + 2;
+    const lines = rows.map(([icon, city, time]) => `${icon} ${city.padEnd(width)}${time}`);
     const half = Math.ceil(lines.length / 2);
     return [lines.slice(0, half), lines.slice(half)]
         .filter(column => column.length)
         .map((column, i) => ({
             name: i === 0 ? "\u{1F310} World Clocks" : "\u200B",
             value: "```\n" + column.join("\n") + "\n```",
-            inline: true
+            inline: false
         }));
 }
 
 function buildTimerEmbeds() {
-    const now = Date.now();
-    const nowDate = new Date(now);
+    const nowDate = new Date();
 
     const embed = new EmbedBuilder()
         .setColor(PURPLE)
-        .setTitle("OVERTURE | Live Phase Timers");
+        .setTitle("OVERTURE | Live Phase Timers")
+        .setDescription(
+            `\u{1F550} **Game Time (UTC-5): ${fmtTime(nowDate, GAME_ZONE[1])}** ${phaseIcon(nowDate, GAME_ZONE[1])}\n\n` +
+            "\u{1F7E1} Registration\n\u{1F534} Matchmaking\n\u{1F7E2} Battle Phase"
+        );
 
-    const phaseLive = {};
-    for (const [type, config] of Object.entries(EVENT_TYPES)) {
-        const window = getPhaseWindow(type, now);
-        phaseLive[type] = !!window?.live;
-        if (!window) continue;
-
-        const startTs = Math.floor(window.start.getTime() / 1000);
-        const endTs = Math.floor(window.end.getTime() / 1000);
-        const title = `${TIMER_PHASE_ICONS[type]} ${config.label} \u2022 ` +
-            (window.live ? "\u{1F7E2} LIVE" : "\u{1F7E1} Upcoming");
-
-        let value;
-        if (window.live) {
-            const fraction = (now - window.start.getTime()) / (window.end.getTime() - window.start.getTime());
-            value = `${progressBar(fraction)} ${Math.round(fraction * 100)}%\nEnds <t:${endTs}:R> (<t:${endTs}:t>)`;
-        } else {
-            value = `Starts <t:${startTs}:R>\n<t:${startTs}:F>`;
-        }
-        embed.addFields({ name: title, value });
-    }
-
-    const status = Object.entries(EVENT_TYPES)
-        .map(([type]) => `${TIMER_PHASE_ICONS[type]} ${phaseLive[type] ? "\u{1F7E2}" : "\u{1F534}"}`)
-        .join("  ");
-    embed.setDescription(
-        `\u{1F550} **Game Time (UTC-5): ${fmtTime(nowDate, GAME_ZONE[1])}**\n` +
-        `${status}  (\u{1F7E2} active \u2022 \u{1F534} inactive)`
-    );
     embed.addFields(clockFields(nowDate));
     embed.setFooter({ text: "OVERTURE | Updates every 20s" });
     return [embed];
