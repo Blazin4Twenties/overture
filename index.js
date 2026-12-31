@@ -14,8 +14,12 @@ const {
     ActionRowBuilder,
     StringSelectMenuBuilder,
     ButtonBuilder,
-    ButtonStyle
+    ButtonStyle,
+    ChannelType,
+    PermissionFlagsBits
 } = require("discord.js");
+
+const { checkCodes, startCodeWatcher } = require("./codes");
 
 // ==========================================
 // CONFIGURATION
@@ -206,6 +210,17 @@ const commands = [
     new SlashCommandBuilder()
         .setName("commands")
         .setDescription("Display OVERTURE commands."),
+
+    new SlashCommandBuilder()
+        .setName("force")
+        .setDescription("Check Sword x Staff codes now and update the post.")
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+        .addChannelOption(option =>
+            option
+                .setName("channel")
+                .setDescription("Move the codes post to this channel (remembered).")
+                .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+        ),
 
     new SlashCommandBuilder()
         .setName("links")
@@ -581,6 +596,35 @@ client.on("interactionCreate", async interaction => {
         // SLASH COMMANDS
         if (interaction.isChatInputCommand()) {
 
+            if (interaction.commandName === "force") {
+                await interaction.deferReply({ ephemeral: true });
+
+                const channel = interaction.options.getChannel("channel");
+
+                try {
+                    const result = await checkCodes(client, channel?.id);
+
+                    if (result.fetchError) {
+                        return interaction.editReply(
+                            `Could not read the website: ${result.fetchError.message}\n` +
+                            "The last good list was kept (expired codes removed)."
+                        );
+                    }
+
+                    return interaction.editReply(
+                        (`Codes updated in <#${result.channelId}>. Active: **${result.total}**\n` +
+                        `Added: ${result.added.join(", ") || "none"}\n` +
+                        `Removed: ${result.removed.join(", ") || "none"}`).slice(0, 2000)
+                    );
+                } catch (error) {
+                    console.error("FORCE CODES ERROR:", error);
+                    return interaction.editReply(
+                        `Could not post the codes: ${error.message}\n` +
+                        "Check that I can View Channel, Send Messages, Embed Links and Read Message History there."
+                    );
+                }
+            }
+
             if (interaction.commandName === "commands") {
                 const embed = new EmbedBuilder()
                     .setColor(PURPLE)
@@ -589,6 +633,7 @@ client.on("interactionCreate", async interaction => {
                         "**/event_setup** - Post the event registration panel.\n" +
                         "**/event_debug** - Administrative event tools.\n" +
                         "**/links** - View official Sword x Staff social links.\n" +
+                        "**/force** - Check game codes now; optionally change the codes channel.\n" +
                         "**/commands** - View this command directory."
                     )
                     .setFooter({ text: "OVERTURE | Command Directory" });
@@ -1321,6 +1366,7 @@ client.once("clientReady", async () => {
     };
 
     rotateOverturePresence();
+    startCodeWatcher(client);
 
     const presenceInterval = setInterval(rotateOverturePresence, 10000);
     presenceInterval.unref?.();
